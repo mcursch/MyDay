@@ -5,91 +5,63 @@ import MyDayCore
 @MainActor
 final class MyDayStore: ObservableObject {
     @Published private(set) var entries: [Entry] = []
-    @Published private(set) var isConnected: Bool
-    @Published private(set) var isBusy = false
     @Published var errorMessage: String?
 
-    private let server = URL(string: "https://myday.srv1891388.hstgr.cloud")!
-    private var token: String?
+    private let repository: LocalEntryRepository
+    private var canSave = true
 
     init() {
-        token = TokenVault.read()
-        isConnected = token != nil
-    }
-
-    private func client() throws -> MyDayClient {
-        try MyDayClient(baseURL: server, token: token ?? "")
-    }
-
-    func connect(with rawToken: String) async {
-        let candidate = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        isBusy = true
-        defer { isBusy = false }
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        repository = LocalEntryRepository(fileURL: folder.appendingPathComponent("MyDay/entries.json"))
         do {
-            let api = try MyDayClient(baseURL: server, token: candidate)
-            try await api.requireWriteAccess()
-            let fetched = try await api.listEntries()
-            try TokenVault.save(candidate)
-            token = candidate
-            entries = fetched
-            isConnected = true
-            errorMessage = nil
+            entries = try repository.load()
         } catch {
-            errorMessage = error.localizedDescription
+            canSave = false // Preserve a damaged file instead of silently replacing it.
+            errorMessage = "Your local entries could not be opened: \(error.localizedDescription)"
         }
     }
 
     func refresh() async {
-        guard isConnected else { return }
-        isBusy = true
-        defer { isBusy = false }
         do {
-            entries = try await client().listEntries()
+            entries = try repository.load()
+            canSave = true
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            canSave = false
+            errorMessage = "Your local entries could not be opened: \(error.localizedDescription)"
         }
     }
 
     func add(_ draft: EntryDraft) async -> Bool {
-        isBusy = true
-        defer { isBusy = false }
-        do {
-            let entry = try await client().create(draft)
-            entries.insert(entry, at: 0)
-            errorMessage = nil
-            return true
-        } catch {
-            errorMessage = error.localizedDescription
-            return false
-        }
+        guard !draft.title.isEmpty else { errorMessage = MyDayError.emptyTitle.localizedDescription; return false }
+        guard canSave else { errorMessage = "Local data could not be read; no changes were saved."; return false }
+        var updated = entries
+        updated.insert(Entry.local(draft), at: 0)
+        return persist(updated)
     }
 
     func toggle(_ entry: Entry) async {
-        do {
-            let updated = try await client().setCompleted(id: entry.id, to: !entry.completed)
-            if let index = entries.firstIndex(where: { $0.id == entry.id }) { entries[index] = updated }
-            errorMessage = nil
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        guard canSave else { errorMessage = "Local data could not be read; no changes were saved."; return }
+        var updated = entries
+        guard let index = updated.firstIndex(where: { $0.id == entry.id }) else { return }
+        updated[index] = updated[index].withCompleted(!updated[index].completed)
+        _ = persist(updated)
     }
 
     func delete(_ entry: Entry) async {
-        do {
-            try await client().delete(id: entry.id)
-            entries.removeAll { $0.id == entry.id }
-            errorMessage = nil
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        guard canSave else { errorMessage = "Local data could not be read; no changes were saved."; return }
+        _ = persist(entries.filter { $0.id != entry.id })
     }
 
-    func disconnect() {
-        TokenVault.clear()
-        token = nil
-        entries = []
-        errorMessage = nil
-        isConnected = false
+    private func persist(_ updated: [Entry]) -> Bool {
+        do {
+            try repository.save(updated)
+            entries = updated
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = "Could not save to this iPhone: \(error.localizedDescription)"
+            return false
+        }
     }
 }

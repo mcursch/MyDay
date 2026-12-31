@@ -22,6 +22,19 @@ public struct Entry: Codable, Identifiable, Sendable, Equatable {
     public var date: Date? { startsAt.flatMap(Self.parseDate) }
     public var createdDate: Date? { Self.parseDate(createdAt) }
 
+    public static func local(_ draft: EntryDraft, now: Date = Date()) -> Entry {
+        let timestamp = ISO8601DateFormatter().string(from: now)
+        return Entry(id: UUID().uuidString, kind: draft.kind, title: draft.title,
+                     details: draft.details, startsAt: draft.startsAt, completed: false,
+                     createdAt: timestamp, updatedAt: timestamp)
+    }
+
+    public func withCompleted(_ value: Bool, now: Date = Date()) -> Entry {
+        Entry(id: id, kind: kind, title: title, details: details, startsAt: startsAt,
+              completed: value, createdAt: createdAt,
+              updatedAt: ISO8601DateFormatter().string(from: now))
+    }
+
     private static func parseDate(_ value: String) -> Date? {
         let withFractions = ISO8601DateFormatter()
         withFractions.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

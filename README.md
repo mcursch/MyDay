@@ -7,7 +7,7 @@ A private daily dashboard with a same-origin REST API and a read-only interactiv
 - OpenAPI: `/docs` (schema only; no private data)
 - REST: `/api/v1/entries`, `/api/v1/today`, and `/api/v1/access` (Bearer token)
 - Claude custom connector: `https://<host>/mcp/` (Bearer read token); `show_myday` opens the in-chat dashboard
-- iPhone client: [`iOS/`](iOS/README.md) (native SwiftUI app using the same API; Xcode build required)
+- iPhone prototype: [`iOS/`](iOS/README.md) (native SwiftUI, local on-device storage, Xcode build required)
 
 ## Run locally
 

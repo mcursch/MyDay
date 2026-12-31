@@ -17,57 +17,19 @@ private struct RootView: View {
     @ObservedObject var store: MyDayStore
 
     var body: some View {
-        Group {
-            if store.isConnected {
-                TabView {
-                    NavigationStack { TodayView(store: store) }
-                        .tabItem { Label("Today", systemImage: "sun.max") }
-                    NavigationStack { EntryListView(store: store, kind: .event) }
-                        .tabItem { Label("Events", systemImage: "calendar") }
-                    NavigationStack { EntryListView(store: store, kind: .workout) }
-                        .tabItem { Label("Workouts", systemImage: "figure.run") }
-                    NavigationStack { EntryListView(store: store, kind: .journal) }
-                        .tabItem { Label("Journal", systemImage: "book.closed") }
-                    NavigationStack { SettingsView(store: store) }
-                        .tabItem { Label("Settings", systemImage: "gearshape") }
-                }
-                .task { await store.refresh() }
-            } else {
-                ConnectView(store: store)
-            }
+        TabView {
+            NavigationStack { TodayView(store: store) }
+                .tabItem { Label("Today", systemImage: "sun.max") }
+            NavigationStack { EntryListView(store: store, kind: .event) }
+                .tabItem { Label("Events", systemImage: "calendar") }
+            NavigationStack { EntryListView(store: store, kind: .workout) }
+                .tabItem { Label("Workouts", systemImage: "figure.run") }
+            NavigationStack { EntryListView(store: store, kind: .journal) }
+                .tabItem { Label("Journal", systemImage: "book.closed") }
+            NavigationStack { SettingsView() }
+                .tabItem { Label("Settings", systemImage: "gearshape") }
         }
-    }
-}
-
-private struct ConnectView: View {
-    @ObservedObject var store: MyDayStore
-    @State private var input = ""
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Label("Your day, in your pocket", systemImage: "leaf.fill")
-                        .font(.title3.bold())
-                    Text("Connect to your private MyDay server. Use the dashboard's write token, not the read-only Claude token.")
-                        .foregroundStyle(.secondary)
-                }
-                Section("Access token") {
-                    SecureField("MyDay write token", text: $input)
-                        .textContentType(.password)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button("Connect") { Task { await store.connect(with: input); if store.isConnected { input = "" } } }
-                        .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isBusy)
-                }
-                if let error = store.errorMessage {
-                    Section { Text(error).foregroundStyle(.red) }
-                }
-                Section { Text("Your token is stored in this device's Keychain and sent only over HTTPS.")
-                    .font(.footnote).foregroundStyle(.secondary) }
-            }
-            .navigationTitle("MyDay")
-        }
+        .task { await store.refresh() }
     }
 }
 
@@ -240,18 +202,12 @@ private struct AddEntrySheet: View {
 }
 
 private struct SettingsView: View {
-    @ObservedObject var store: MyDayStore
-
     var body: some View {
         Form {
-            Section("Server") {
-                Label("Connected securely", systemImage: "lock.shield")
-                Text("myday.srv1891388.hstgr.cloud").font(.footnote).foregroundStyle(.secondary)
-            }
-            Section {
-                Button("Disconnect this device", role: .destructive) { store.disconnect() }
-            } footer: {
-                Text("Disconnecting removes your token from this device; it does not delete MyDay entries.")
+            Section("Storage") {
+                Label("Saved on this iPhone", systemImage: "iphone")
+                Text("Entries stay in this app's local storage. They do not sync to the MyDay website or other devices yet.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Settings")
