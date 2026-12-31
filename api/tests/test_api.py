@@ -49,9 +49,12 @@ def test_mcp_authenticated_initialize_and_list(tmp_path):
         headers = {**READ, "Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
         init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "myday-test", "version": "0.1"}}}
         assert c.post("/mcp/", headers={k:v for k,v in headers.items() if k != "Authorization"}, json=init).status_code == 401
+        assert c.post("/mcp", headers={k:v for k,v in headers.items() if k != "Authorization"}, json=init, follow_redirects=False).status_code == 401
         result = c.post("/mcp/", headers=headers, json=init)
         assert result.status_code == 200, result.text
         assert result.json()["result"]["serverInfo"]["name"] == "MyDay"
+        unslashed = c.post("/mcp", headers=headers, json=init, follow_redirects=False)
+        assert unslashed.status_code == 200, unslashed.text
         tools = c.post("/mcp/", headers=headers, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
         assert tools.status_code == 200, tools.text
         tool_list = tools.json()["result"]["tools"]

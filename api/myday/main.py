@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -19,6 +20,7 @@ from pydantic import BaseModel, Field, field_validator
 from .store import Store
 
 Kind = Literal["event", "workout", "journal"]
+logger = logging.getLogger("myday.auth")
 
 
 class EntryCreate(BaseModel):
@@ -103,10 +105,19 @@ def create_app(
     @app.middleware("http")
     async def authorize(request: Request, call_next):
         path = request.url.path
+        # Some MCP clients normalize the configured URL by removing its final
+        # slash. Starlette otherwise returns 405 for POST /mcp, even though
+        # POST /mcp/ is the working endpoint. Serve both without a redirect.
+        if path == "/mcp":
+            request.scope["path"] = "/mcp/"
+            request.scope["raw_path"] = b"/mcp/"
         if path.startswith("/api/v1/") or path in ("/mcp", "/mcp/") or path.startswith("/mcp/"):
             supplied = request.headers.get("authorization", "")
             allowed = (write_token,) if path.startswith("/api/v1/") and request.method not in ("GET", "HEAD") else (read_token, write_token)
             if not any(hmac.compare_digest(supplied, "Bearer " + token) for token in allowed if token):
+                if path.startswith("/mcp"):
+                    state = "absent" if not supplied else "invalid_bearer" if supplied.startswith("Bearer ") else "wrong_scheme"
+                    logger.warning("MCP authentication rejected: path=%s header=%s", path, state)
                 return JSONResponse({"detail": "Unauthorized"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
         return await call_next(request)
 
