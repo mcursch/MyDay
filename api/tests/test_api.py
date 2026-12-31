@@ -22,6 +22,9 @@ def test_api_auth_crud_and_persistence(tmp_path):
         assert c.get("/health").json() == {"status": "ok"}
         assert "MyDay test" in c.get("/").text
         assert c.get("/api/v1/entries").status_code == 401
+        assert c.get("/api/v1/access").status_code == 401
+        assert c.get("/api/v1/access", headers=READ).json() == {"can_write": False}
+        assert c.get("/api/v1/access", headers=WRITE).json() == {"can_write": True}
         assert c.post("/api/v1/entries", headers=READ, json={"kind": "event", "title": "No"}).status_code == 401
         assert c.post("/api/v1/entries", headers=WRITE, json={"kind": "event", "title": ""}).status_code == 422
         created = c.post("/api/v1/entries", headers=WRITE, json={"kind": "event", "title": "Dentist", "starts_at": "2026-12-31T15:00:00Z"})

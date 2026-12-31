@@ -138,6 +138,11 @@ def create_app(
     def get_entries(kind: Kind | None = None, limit: int = Query(default=100, ge=1, le=200)):
         return store.list(kind, limit)
 
+    @app.get("/api/v1/access")
+    def get_access(request: Request):
+        """Let clients distinguish write access from a read-only MCP token."""
+        return {"can_write": hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + write_token)}
+
     @app.get("/api/v1/entries/{entry_id}")
     def get_entry(entry_id: str):
         entry = store.get(entry_id)

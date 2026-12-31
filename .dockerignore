@@ -4,6 +4,8 @@
 **/.pytest_cache
 **/.venv
 **/*.db
+# Native app sources are not part of the server image.
+iOS/
 .git
 .env
 .env.*

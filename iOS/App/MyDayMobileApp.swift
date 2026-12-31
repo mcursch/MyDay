@@ -1,0 +1,259 @@
+import SwiftUI
+import MyDayCore
+
+@main
+struct MyDayMobileApp: App {
+    @StateObject private var store = MyDayStore()
+
+    var body: some Scene {
+        WindowGroup {
+            RootView(store: store)
+                .tint(Color(red: 0.19, green: 0.53, blue: 0.34))
+        }
+    }
+}
+
+private struct RootView: View {
+    @ObservedObject var store: MyDayStore
+
+    var body: some View {
+        Group {
+            if store.isConnected {
+                TabView {
+                    NavigationStack { TodayView(store: store) }
+                        .tabItem { Label("Today", systemImage: "sun.max") }
+                    NavigationStack { EntryListView(store: store, kind: .event) }
+                        .tabItem { Label("Events", systemImage: "calendar") }
+                    NavigationStack { EntryListView(store: store, kind: .workout) }
+                        .tabItem { Label("Workouts", systemImage: "figure.run") }
+                    NavigationStack { EntryListView(store: store, kind: .journal) }
+                        .tabItem { Label("Journal", systemImage: "book.closed") }
+                    NavigationStack { SettingsView(store: store) }
+                        .tabItem { Label("Settings", systemImage: "gearshape") }
+                }
+                .task { await store.refresh() }
+            } else {
+                ConnectView(store: store)
+            }
+        }
+    }
+}
+
+private struct ConnectView: View {
+    @ObservedObject var store: MyDayStore
+    @State private var input = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Label("Your day, in your pocket", systemImage: "leaf.fill")
+                        .font(.title3.bold())
+                    Text("Connect to your private MyDay server. Use the dashboard's write token, not the read-only Claude token.")
+                        .foregroundStyle(.secondary)
+                }
+                Section("Access token") {
+                    SecureField("MyDay write token", text: $input)
+                        .textContentType(.password)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("Connect") { Task { await store.connect(with: input); if store.isConnected { input = "" } } }
+                        .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isBusy)
+                }
+                if let error = store.errorMessage {
+                    Section { Text(error).foregroundStyle(.red) }
+                }
+                Section { Text("Your token is stored in this device's Keychain and sent only over HTTPS.")
+                    .font(.footnote).foregroundStyle(.secondary) }
+            }
+            .navigationTitle("MyDay")
+        }
+    }
+}
+
+private struct TodayView: View {
+    @ObservedObject var store: MyDayStore
+    @State private var showingAdd = false
+
+    private var today: [Entry] {
+        store.entries.filter { entry in
+            if entry.kind == .journal {
+                return entry.createdDate.map { Calendar.current.isDateInToday($0) } ?? false
+            }
+            return entry.date.map { Calendar.current.isDateInToday($0) } ?? false
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Text("Make today count.").font(.largeTitle.bold())
+                    Text("Events, movement, and a moment to reflect.")
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+                .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
+
+                if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
+                if today.isEmpty {
+                    ContentUnavailableView("A fresh start", systemImage: "sparkles",
+                                           description: Text("Add an event, workout, or journal entry."))
+                } else {
+                    ForEach(EntryKind.allCases) { kind in
+                        let items = today.filter { $0.kind == kind }
+                        if !items.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(kind.title + "s").font(.headline)
+                                ForEach(items) { entry in EntryCard(store: store, entry: entry) }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding()
+        }
+        .navigationTitle("Today")
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { Task { await store.refresh() } } label: { Image(systemName: "arrow.clockwise") }
+                    .accessibilityLabel("Refresh")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showingAdd = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add entry")
+            }
+        }
+        .sheet(isPresented: $showingAdd) { AddEntrySheet(store: store, initialKind: .event) }
+        .refreshable { await store.refresh() }
+    }
+}
+
+private struct EntryListView: View {
+    @ObservedObject var store: MyDayStore
+    let kind: EntryKind
+    @State private var showingAdd = false
+
+    var body: some View {
+        List {
+            if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
+            let items = store.entries.filter { $0.kind == kind }
+            if items.isEmpty {
+                ContentUnavailableView("No \(kind.title.lowercased()) entries", systemImage: "tray",
+                                       description: Text("Tap + to add your first one."))
+            } else {
+                ForEach(items) { entry in EntryCard(store: store, entry: entry) }
+                    .onDelete { offsets in
+                        for index in offsets { let entry = items[index]; Task { await store.delete(entry) } }
+                    }
+            }
+        }
+        .navigationTitle(kind.title + "s")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showingAdd = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add \(kind.title.lowercased())")
+            }
+        }
+        .sheet(isPresented: $showingAdd) { AddEntrySheet(store: store, initialKind: kind) }
+        .refreshable { await store.refresh() }
+    }
+}
+
+private struct EntryCard: View {
+    @ObservedObject var store: MyDayStore
+    let entry: Entry
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Button { Task { await store.toggle(entry) } } label: {
+                Image(systemName: entry.completed ? "checkmark.circle.fill" : "circle")
+                    .font(.title2)
+                    .foregroundStyle(entry.completed ? Color.green : Color.secondary)
+            }
+            .accessibilityLabel(entry.completed ? "Mark incomplete" : "Mark complete")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.title).font(.headline)
+                    .strikethrough(entry.completed)
+                if let date = entry.date {
+                    Text(date.formatted(date: .abbreviated, time: .shortened))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if !entry.details.isEmpty {
+                    Text(entry.details).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 5)
+    }
+}
+
+private struct AddEntrySheet: View {
+    @ObservedObject var store: MyDayStore
+    let initialKind: EntryKind
+    @Environment(\.dismiss) private var dismiss
+    @State private var kind: EntryKind = .event
+    @State private var title = ""
+    @State private var details = ""
+    @State private var hasDate = false
+    @State private var date = Date()
+    @State private var saving = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("Type", selection: $kind) {
+                    ForEach(EntryKind.allCases) { kind in Text(kind.title).tag(kind) }
+                }
+                TextField("Title", text: $title)
+                Section("Details") { TextEditor(text: $details).frame(minHeight: 100) }
+                if kind != .journal {
+                    Toggle("Set date and time", isOn: $hasDate)
+                    if hasDate { DatePicker("When", selection: $date) }
+                }
+                if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
+            }
+            .navigationTitle("New entry")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        saving = true
+                        Task {
+                            let draft = EntryDraft(kind: kind, title: title, details: details,
+                                                   date: hasDate && kind != .journal ? date : nil)
+                            if await store.add(draft) { dismiss() }
+                            saving = false
+                        }
+                    }
+                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || saving)
+                }
+            }
+            .onAppear { kind = initialKind }
+        }
+    }
+}
+
+private struct SettingsView: View {
+    @ObservedObject var store: MyDayStore
+
+    var body: some View {
+        Form {
+            Section("Server") {
+                Label("Connected securely", systemImage: "lock.shield")
+                Text("myday.srv1891388.hstgr.cloud").font(.footnote).foregroundStyle(.secondary)
+            }
+            Section {
+                Button("Disconnect this device", role: .destructive) { store.disconnect() }
+            } footer: {
+                Text("Disconnecting removes your token from this device; it does not delete MyDay entries.")
+            }
+        }
+        .navigationTitle("Settings")
+    }
+}

@@ -5,8 +5,9 @@ A private daily dashboard with a same-origin REST API and a read-only interactiv
 - Frontend: React + Vite at `/`
 - Health: `GET /health` (public)
 - OpenAPI: `/docs` (schema only; no private data)
-- REST: `/api/v1/entries` and `/api/v1/today` (Bearer token)
+- REST: `/api/v1/entries`, `/api/v1/today`, and `/api/v1/access` (Bearer token)
 - Claude custom connector: `https://<host>/mcp/` (Bearer read token); `show_myday` opens the in-chat dashboard
+- iPhone client: [`iOS/`](iOS/README.md) (native SwiftUI app using the same API; Xcode build required)
 
 ## Run locally
 
