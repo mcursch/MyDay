@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/ios-testflight.yml'
       - 'iOS/ExportOptions-TestFlight.plist'
+      - 'iOS/ci/**'
       - 'iOS/project.yml'
   workflow_dispatch:
 
@@ -21,6 +22,7 @@ jobs:
         run: |
           xcodebuild -version
           plutil -lint iOS/ExportOptions-TestFlight.plist
+          swift iOS/ci/verify_asc_key.swift --self-test
       - name: Generate project and create unsigned iOS archive
         run: |
           brew install xcodegen
@@ -69,6 +71,8 @@ jobs:
           umask 077
           printf '%s\n' "$ASC_PRIVATE_KEY" > "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
           openssl pkey -in "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8" -noout >/dev/null
+      - name: Verify API key can access the matching App Store Connect app
+        run: swift iOS/ci/verify_asc_key.swift
       - name: Archive unsigned and sign during export to App Store Connect
         shell: bash
         run: |
