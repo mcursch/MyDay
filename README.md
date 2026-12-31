@@ -35,13 +35,12 @@ Types: `event`, `workout`, `journal`. `GET /api/v1/entries?kind=journal&limit=50
 
 ## Deploy on the VPS
 
-1. Get host SSH access and inspect the **existing Traefik Docker network, entrypoint, TLS resolver** (don't replace Hermes routes).
-2. Clone this repo on the host, copy `.env.example` to `.env`, generate **two distinct** random tokens and fill in `TRAEFIK_NETWORK`/`TRAEFIK_CERTRESOLVER`. Keep `.env` mode `600`.
-3. Build and launch: `docker compose -f compose.yaml -f compose.traefik.yaml up -d --build`.
-4. Check `docker compose ps`, `curl http://127.0.0.1:18080/health`, then external HTTPS certificate and `https://myday.srv1891388.hstgr.cloud/health`.
-5. Back up the named `myday_data` volume before upgrades; do not commit database contents or tokens.
+1. Clone this repo on the host, copy `.env.example` to `.env`, and generate **two distinct** random tokens. Keep `.env` mode `600`.
+2. Build and launch: `docker compose -f compose.yaml -f compose.traefik.yaml up -d --build`.
+3. Check `docker compose ps`, `curl http://127.0.0.1:18080/health`, then external HTTPS certificate and `https://myday.srv1891388.hstgr.cloud/health`.
+4. Back up the named `myday_data` volume before upgrades; do not commit database contents or tokens.
 
-The base `compose.yaml` binds a local-only port; **without the Traefik override the site is NOT publicly reachable**. `compose.traefik.yaml` assumes Traefik has a Docker provider and an existing certificate resolver; inspect host settings first. Never expose port 8000 directly or use HTTP for tokens.
+The base `compose.yaml` binds a local-only port; **without the Traefik override the site is NOT publicly reachable**. The override matches this VPS's existing host-network Traefik Docker provider, `websecure` entrypoint, and `letsencrypt` resolver; it adds a separate MyDay hostname without changing Hermes routes. Never expose port 8000 directly or use HTTP for tokens.
 
 ## Connect Claude
 
