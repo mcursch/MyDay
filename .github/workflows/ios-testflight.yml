@@ -21,7 +21,7 @@ jobs:
         run: |
           xcodebuild -version
           plutil -lint iOS/ExportOptions-TestFlight.plist
-      - name: Generate project and compile unsigned iOS device build
+      - name: Generate project and create unsigned iOS archive
         run: |
           brew install xcodegen
           (cd iOS && xcodegen generate)
@@ -29,8 +29,9 @@ jobs:
             -scheme MyDayMobile \
             -configuration Release \
             -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/MyDayDerivedData" \
-            CODE_SIGNING_ALLOWED=NO build
+            -archivePath "$RUNNER_TEMP/MyDayPreflight.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO archive
+          test -d "$RUNNER_TEMP/MyDayPreflight.xcarchive/Products/Applications/MyDayMobile.app"
 
   upload:
     if: ${{ github.event_name == 'workflow_dispatch' }}
@@ -68,27 +69,24 @@ jobs:
           umask 077
           printf '%s\n' "$ASC_PRIVATE_KEY" > "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
           openssl pkey -in "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8" -noout >/dev/null
-      - name: Archive and upload to App Store Connect
+      - name: Archive unsigned and sign during export to App Store Connect
         shell: bash
         run: |
           brew install xcodegen
           (cd iOS && xcodegen generate)
-          key_path="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
           xcodebuild -project iOS/MyDayMobile.xcodeproj \
             -scheme MyDayMobile \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/MyDay.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$key_path" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            CODE_SIGN_STYLE=Automatic \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+            CODE_SIGNING_ALLOWED=NO \
             archive
+          test -d "$RUNNER_TEMP/MyDay.xcarchive/Products/Applications/MyDayMobile.app"
           cp iOS/ExportOptions-TestFlight.plist "$RUNNER_TEMP/ExportOptions.plist"
           plutil -insert teamID -string "$APPLE_TEAM_ID" "$RUNNER_TEMP/ExportOptions.plist"
+          key_path="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/MyDay.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
