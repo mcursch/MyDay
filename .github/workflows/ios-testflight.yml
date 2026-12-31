@@ -1,0 +1,106 @@
+name: iOS TestFlight
+
+on:
+  push:
+    paths:
+      - '.github/workflows/ios-testflight.yml'
+      - 'iOS/ExportOptions-TestFlight.plist'
+      - 'iOS/project.yml'
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: 'Upload a signed build to App Store Connect (requires testflight environment secrets)'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode version and validate export options
+        run: |
+          xcodebuild -version
+          plutil -lint iOS/ExportOptions-TestFlight.plist
+      - name: Generate project and compile unsigned iOS device build
+        run: |
+          brew install xcodegen
+          (cd iOS && xcodegen generate)
+          xcodebuild -project iOS/MyDayMobile.xcodeproj \
+            -scheme MyDayMobile \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/MyDayDerivedData" \
+            CODE_SIGNING_ALLOWED=NO build
+
+  upload:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.upload }}
+    needs: preflight
+    environment: testflight
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check signing configuration
+        shell: bash
+        run: |
+          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing testflight environment secret $name"
+              exit 1
+            fi
+          done
+          if [[ ! "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ || ! "$ASC_KEY_ID" =~ ^[A-Z0-9]{10}$ ]]; then
+            echo '::error::Team ID and key ID must each be 10 uppercase letters/digits'
+            exit 1
+          fi
+          if [[ ! "$ASC_ISSUER_ID" =~ ^[a-fA-F0-9-]{36}$ ]]; then
+            echo '::error::Issuer ID must be a UUID'
+            exit 1
+          fi
+      - name: Prepare API key for Xcode cloud signing
+        shell: bash
+        run: |
+          umask 077
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          openssl pkey -in "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8" -noout >/dev/null
+      - name: Archive and upload to App Store Connect
+        shell: bash
+        run: |
+          brew install xcodegen
+          (cd iOS && xcodegen generate)
+          key_path="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          xcodebuild -project iOS/MyDayMobile.xcodeproj \
+            -scheme MyDayMobile \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/MyDay.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$key_path" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+            archive
+          cp iOS/ExportOptions-TestFlight.plist "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -insert teamID -string "$APPLE_TEAM_ID" "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/MyDay.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/MyDayExport" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$key_path" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo 'Upload requested; confirm processing and TestFlight availability in App Store Connect.'

@@ -27,9 +27,23 @@ After the device build works in Xcode:
 
 Your paid Apple Developer membership allows this path, but a Mac/Xcode build and signing step (or a configured macOS cloud build) is still required. The Linux Hermes host cannot build/sign an iOS app or upload a TestFlight build on its own. No signing credentials or API keys belong in this repository or chat.
 
-### Cloud-build status
+### Cloud-build status and next steps
 
-`.github/workflows/ios-build.yml` runs `swift test`, generates the Xcode project, and builds an **unsigned iOS Simulator app** on GitHub's macOS runner. This catches SwiftUI and project-generation failures, but it produces **no installable TestFlight build**. To distribute without a personal Mac, first create an iOS app record in App Store Connect for the bundle identifier in `project.yml`, then configure Apple distribution signing and App Store Connect upload credentials as encrypted GitHub Actions secrets (never commit or paste them into chat). A separate signed archive/upload workflow can then be added and verified. Finally, add yourself as an internal tester and install from TestFlight on your phone.
+`.github/workflows/ios-build.yml` runs Swift tests and an **unsigned iOS Simulator build** on GitHub macOS. `.github/workflows/ios-testflight.yml` also validates an unsigned iOS **device** build on macOS 26 on push. Its signed upload job runs **only** when manually dispatched with `upload: true`; it is not verified until a signed upload succeeds and App Store Connect processes the build.
+
+After registering the explicit bundle ID `com.mcursch.MyDayMobile` and creating its iOS app record in App Store Connect:
+
+1. In **App Store Connect → Users and Access → Integrations → App Store Connect API**, have the Account Holder request API access if needed. Create a **dedicated team API key** with the necessary permission for Xcode-managed distribution signing (Admin is the straightforward option). Record its Key ID and Issuer ID and download its `.p8` private key once. This key can administer more than this app: limit repository write access, protect the GitHub environment if appropriate, and revoke it if compromised.
+2. Find your Apple Developer **Team ID** in your Apple Developer account Membership details.
+3. In **GitHub → mcursch/MyDay → Settings → Environments**, create an environment named exactly `testflight`. Add these **environment secrets**, not repository files or chat messages:
+   - `APPLE_TEAM_ID`: your ten-character Team ID.
+   - `ASC_KEY_ID`: the API key's ten-character Key ID.
+   - `ASC_ISSUER_ID`: its UUID Issuer ID.
+   - `ASC_PRIVATE_KEY`: the **entire contents** of the downloaded `.p8` file, including the BEGIN/END PRIVATE KEY lines.
+4. In **GitHub → Actions → iOS TestFlight → Run workflow**, select `main`, check `upload`, and run. The first job compiles an unsigned device build; the second asks Xcode to create/manage signing and upload using the API key. If the Apple team does not allow cloud-managed signing with that key, the workflow will fail and needs a distribution certificate and provisioning-profile fallback; never assume the upload succeeded merely because it was requested.
+5. Confirm the uploaded build appears and finishes processing under **App Store Connect → MyDay → TestFlight**, complete any requested compliance details, and assign the build to an **internal testing group** containing your App Store Connect user. Install TestFlight on the iPhone, accept the invite, install MyDay, and enter the dashboard **write token** in the app. Never use the Claude read-only token.
+
+No App Store Connect API key, private key, signing certificate, or MyDay write token belongs in source control or chat. The GitHub Actions runner is temporary; the workflow writes the `.p8` only to its temporary workspace with restricted permissions.
 
 ## Development and tests
 
