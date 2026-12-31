@@ -1,6 +1,8 @@
 # MyDay for iPhone
 
-Native SwiftUI prototype (iOS 17+) with Today, Events, Workouts, Journal, add, complete, delete, and on-device JSON storage. **No login, MyDay server, or network connection is needed.** Entries are in this app's private Application Support directory and do **not** sync with the web dashboard or Claude. Deleting the app can delete its entries; don't treat this first local-only version as a backed-up source of truth.
+Native SwiftUI prototype (iOS 17+) with Today, Events, Workouts, Journal, add, complete, and delete. **The VPS MyDay database is the source of truth**: the phone uses the same authenticated HTTPS REST API as the web dashboard. On first launch, enter the MyDay dashboard **write token** (not Claude's read-only token). The token lives in iOS Keychain. Successful writes go to the VPS before the phone confirms them; the website shows them after refreshing. The phone caches the most recently fetched entries for offline **reading only**. It does not queue offline writes, so a failed save stays open for retry. The mobile list refreshes on launch, return to foreground, and pull-to-refresh; other clients are not live-pushed.
+
+The earlier local-only prototype's `entries.json` remains untouched when upgrading, but its entries are **not automatically uploaded**. The synced cache uses a separate file. Do not delete the app if you need to preserve any local-only prototype data; import support can be added later.
 
 ## Fastest path: run on your iPhone from a Mac
 
@@ -33,4 +35,4 @@ The generated `.xcodeproj` is ignored; `project.yml`, app source, and the local 
 swift test --package-path iOS/Core
 ```
 
-The SwiftUI app itself still needs a real Xcode compile and iPhone test. The HTTP client remains in `MyDayCore` for a later optional sync mode; the current app uses only local storage.
+The SwiftUI app itself still needs a real Xcode compile and iPhone test. The `MyDayCore` HTTP client is used by the app to read/write server entries; the local repository is only a read cache.

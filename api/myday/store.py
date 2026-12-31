@@ -33,14 +33,14 @@ class Store:
     def as_dict(row):
         return {**dict(row), "completed": bool(row["completed"])}
 
-    def list(self, kind=None, limit=100):
+    def list(self, kind=None, limit=100, offset=0):
         sql = "SELECT * FROM entries"
         args = []
         if kind:
             sql += " WHERE kind = ?"
             args.append(kind)
-        sql += " ORDER BY COALESCE(starts_at, created_at) DESC, id DESC LIMIT ?"
-        args.append(limit)
+        sql += " ORDER BY COALESCE(starts_at, created_at) DESC, id DESC LIMIT ? OFFSET ?"
+        args.extend((limit, offset))
         with self.connect() as db:
             return [self.as_dict(row) for row in db.execute(sql, args)]
 

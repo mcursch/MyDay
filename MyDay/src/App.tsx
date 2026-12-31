@@ -33,14 +33,33 @@ function App() {
     try {
       const response = await fetch("/api/v1/entries", { headers: { Authorization: `Bearer ${token}` } });
       if (!response.ok) throw new Error(response.status === 401 ? "Invalid access token" : "Could not load entries");
-      setEntries(await response.json() as Entry[]);
+      const first = await response.json() as Entry[];
+      const all = [...first];
+      let page = first;
+      while (page.length === 100) {
+        const next = await fetch(`/api/v1/entries?limit=100&offset=${all.length}`, { headers: { Authorization: `Bearer ${token}` } });
+        if (!next.ok) throw new Error("Could not load more entries");
+        page = await next.json() as Entry[];
+        all.push(...page);
+      }
+      setEntries(all);
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load entries");
     }
   }, [token]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    if (!token) return;
+    const refreshWhenVisible = () => { if (document.visibilityState === "visible") void load(); };
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    const interval = window.setInterval(refreshWhenVisible, 30_000);
+    return () => {
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      window.clearInterval(interval);
+    };
+  }, [load, token]);
 
   function unlock(event: FormEvent) {
     event.preventDefault();
@@ -75,7 +94,7 @@ function App() {
     <main className="shell">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">✳</span> MyDay <span className="tagline">your day, at a glance</span></div>
-        {token && <button className="plain-button" onClick={() => { sessionStorage.removeItem("myday_token"); setToken(""); setEntries([]); setError(""); }}>Lock</button>}
+        {token && <div className="row"><button className="plain-button" onClick={() => void load()}>Refresh</button><button className="plain-button" onClick={() => { sessionStorage.removeItem("myday_token"); setToken(""); setEntries([]); setError(""); }}>Lock</button></div>}
       </header>
       <section className="hero"><div className="eyebrow">PERSONAL DASHBOARD</div><h1>Make today count<span className="accent">.</span></h1><p>{today}</p></section>
       {!token ? (

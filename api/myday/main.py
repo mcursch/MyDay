@@ -135,8 +135,9 @@ def create_app(
         return {"status": "ok"}
 
     @app.get("/api/v1/entries")
-    def get_entries(kind: Kind | None = None, limit: int = Query(default=100, ge=1, le=200)):
-        return store.list(kind, limit)
+    def get_entries(kind: Kind | None = None, limit: int = Query(default=100, ge=1, le=200),
+                    offset: int = Query(default=0, ge=0)):
+        return store.list(kind, limit, offset)
 
     @app.get("/api/v1/access")
     def get_access(request: Request):

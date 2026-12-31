@@ -84,3 +84,13 @@ def test_mcp_authenticated_initialize_and_list(tmp_path):
         call = c.post("/mcp/", headers=headers, json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_entries", "arguments": {"kind": "journal"}}})
         assert call.status_code == 200, call.text
         assert "A productive day" in json.dumps(call.json())
+
+def test_entries_can_be_paged_without_duplicates(tmp_path):
+    with client(tmp_path) as c:
+        for title in ("First", "Second", "Third"):
+            assert c.post("/api/v1/entries", headers=WRITE, json={"kind": "journal", "title": title}).status_code == 201
+        pages = [c.get(f"/api/v1/entries?limit=2&offset={offset}", headers=READ).json() for offset in (0, 2, 4)]
+        assert [len(page) for page in pages] == [2, 1, 0]
+        ids = [entry["id"] for page in pages for entry in page]
+        assert len(ids) == len(set(ids)) == 3
+        assert c.get("/api/v1/entries?offset=-1", headers=READ).status_code == 422

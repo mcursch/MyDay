@@ -26,7 +26,7 @@ final class MyDayClientTests: XCTestCase {
             baseURL: URL(string: "https://myday.example/mcp/")!, token: "write-test",
             transport: MockTransport { request in
                 XCTAssertEqual(request.url?.path, "/api/v1/entries")
-                XCTAssertEqual(request.url?.query, "kind=event")
+                XCTAssertEqual(request.url?.query, "limit=200&offset=0&kind=event")
                 XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer write-test")
                 return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
             })
@@ -114,5 +114,23 @@ final class MyDayClientTests: XCTestCase {
                 XCTAssertEqual(error as? MyDayError, .readOnlyToken)
             }
         }
+    }
+
+    func testListFetchesAllPages() async throws {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let firstPage = try encoder.encode((0..<200).map { Entry.local(EntryDraft(kind: .journal, title: "Entry \($0)")) })
+        let finalPage = try encoder.encode([Entry.local(EntryDraft(kind: .journal, title: "Last"))])
+        let client = try MyDayClient(
+            baseURL: URL(string: "https://myday.example")!, token: "write-test",
+            transport: MockTransport { request in
+                let offset = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "offset" })?.value
+                XCTAssertTrue(offset == "0" || offset == "200")
+                let data = offset == "0" ? firstPage : finalPage
+                return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            })
+        let all = try await client.listEntries()
+        XCTAssertEqual(all.count, 201)
+        XCTAssertEqual(all.last?.title, "Last")
     }
 }

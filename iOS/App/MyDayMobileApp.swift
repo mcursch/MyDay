@@ -4,11 +4,15 @@ import MyDayCore
 @main
 struct MyDayMobileApp: App {
     @StateObject private var store = MyDayStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView(store: store)
                 .tint(Color(red: 0.19, green: 0.53, blue: 0.34))
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { Task { await store.refresh() } }
+                }
         }
     }
 }
@@ -17,19 +21,57 @@ private struct RootView: View {
     @ObservedObject var store: MyDayStore
 
     var body: some View {
-        TabView {
-            NavigationStack { TodayView(store: store) }
-                .tabItem { Label("Today", systemImage: "sun.max") }
-            NavigationStack { EntryListView(store: store, kind: .event) }
-                .tabItem { Label("Events", systemImage: "calendar") }
-            NavigationStack { EntryListView(store: store, kind: .workout) }
-                .tabItem { Label("Workouts", systemImage: "figure.run") }
-            NavigationStack { EntryListView(store: store, kind: .journal) }
-                .tabItem { Label("Journal", systemImage: "book.closed") }
-            NavigationStack { SettingsView() }
-                .tabItem { Label("Settings", systemImage: "gearshape") }
+        Group {
+            if store.isConnected {
+                TabView {
+                    NavigationStack { TodayView(store: store) }
+                        .tabItem { Label("Today", systemImage: "sun.max") }
+                    NavigationStack { EntryListView(store: store, kind: .event) }
+                        .tabItem { Label("Events", systemImage: "calendar") }
+                    NavigationStack { EntryListView(store: store, kind: .workout) }
+                        .tabItem { Label("Workouts", systemImage: "figure.run") }
+                    NavigationStack { EntryListView(store: store, kind: .journal) }
+                        .tabItem { Label("Journal", systemImage: "book.closed") }
+                    NavigationStack { SettingsView(store: store) }
+                        .tabItem { Label("Settings", systemImage: "gearshape") }
+                }
+                .task { await store.refresh() }
+            } else {
+                ConnectView(store: store)
+            }
         }
-        .task { await store.refresh() }
+    }
+}
+
+private struct ConnectView: View {
+    @ObservedObject var store: MyDayStore
+    @State private var input = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Label("Your day, on every screen", systemImage: "leaf.fill")
+                        .font(.title3.bold())
+                    Text("Connect to your private MyDay server. Entries added here appear on the website and in Claude after refreshing.")
+                        .foregroundStyle(.secondary)
+                }
+                Section("Dashboard write token") {
+                    SecureField("MyDay write token", text: $input)
+                        .textContentType(.password)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("Connect") {
+                        Task { if await store.connect(with: input) { input = "" } }
+                    }
+                    .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isRefreshing)
+                }
+                if let error = store.errorMessage { Section { Text(error).foregroundStyle(.red) } }
+                Section { Text("Use the write token from your MyDay web dashboard, not Claude's read-only token. It is saved in this iPhone's Keychain and sent over HTTPS.")
+                    .font(.footnote).foregroundStyle(.secondary) }
+            }
+            .navigationTitle("MyDay")
+        }
     }
 }
 
@@ -60,6 +102,10 @@ private struct TodayView: View {
                 .padding(20)
                 .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
 
+                if store.showingCachedData {
+                    Label("Showing last synced entries", systemImage: "wifi.slash")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
                 if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
                 if today.isEmpty {
                     ContentUnavailableView("A fresh start", systemImage: "sparkles",
@@ -101,6 +147,10 @@ private struct EntryListView: View {
 
     var body: some View {
         List {
+            if store.showingCachedData {
+                Label("Showing last synced entries", systemImage: "wifi.slash")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
             if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
             let items = store.entries.filter { $0.kind == kind }
             if items.isEmpty {
@@ -202,12 +252,17 @@ private struct AddEntrySheet: View {
 }
 
 private struct SettingsView: View {
+    @ObservedObject var store: MyDayStore
+
     var body: some View {
         Form {
-            Section("Storage") {
-                Label("Saved on this iPhone", systemImage: "iphone")
-                Text("Entries stay in this app's local storage. They do not sync to the MyDay website or other devices yet.")
+            Section("Sync") {
+                Label("Connected to MyDay", systemImage: "checkmark.icloud")
+                Text("New entries and changes save to the VPS first. The phone keeps a read-only cache for offline viewing; unsent changes are not queued.")
                     .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("Account") {
+                Button("Change write token", role: .destructive) { store.disconnect() }
             }
         }
         .navigationTitle("Settings")

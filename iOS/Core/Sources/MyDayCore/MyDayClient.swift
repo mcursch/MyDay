@@ -99,11 +99,25 @@ public struct MyDayClient: Sendable {
     }
 
     public func listEntries(kind: EntryKind? = nil) async throws -> [Entry] {
-        let query = kind.map { [URLQueryItem(name: "kind", value: $0.rawValue)] } ?? []
-        let data = try await send(path: "api/v1/entries", query: query)
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try decoder.decode([Entry].self, from: data)
+        var entries: [Entry] = []
+        var seen = Set<String>()
+        var offset = 0
+        let pageSize = 200
+        while true {
+            var query = [URLQueryItem(name: "limit", value: String(pageSize)),
+                         URLQueryItem(name: "offset", value: String(offset))]
+            if let kind { query.append(URLQueryItem(name: "kind", value: kind.rawValue)) }
+            let data = try await send(path: "api/v1/entries", query: query)
+            let page = try decoder.decode([Entry].self, from: data)
+            let previousCount = seen.count
+            for entry in page where seen.insert(entry.id).inserted { entries.append(entry) }
+            offset += page.count
+            if page.count < pageSize { break }
+            guard seen.count > previousCount else { throw MyDayError.invalidResponse }
+        }
+        return entries
     }
 
     public func requireWriteAccess() async throws {

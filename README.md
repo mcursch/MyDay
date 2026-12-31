@@ -7,7 +7,7 @@ A private daily dashboard with a same-origin REST API and a read-only interactiv
 - OpenAPI: `/docs` (schema only; no private data)
 - REST: `/api/v1/entries`, `/api/v1/today`, and `/api/v1/access` (Bearer token)
 - Claude custom connector: `https://<host>/mcp/` (Bearer read token); `show_myday` opens the in-chat dashboard
-- iPhone prototype: [`iOS/`](iOS/README.md) (native SwiftUI, local on-device storage, Xcode build required)
+- iPhone prototype: [`iOS/`](iOS/README.md) (native SwiftUI, VPS-backed entries with on-device read cache, Xcode build required)
 
 ## Run locally
 
@@ -32,7 +32,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/entries   -H "Authorization: Bearer $M
 curl -H "Authorization: Bearer $MYDAY_READ_TOKEN" http://127.0.0.1:8000/api/v1/today
 ```
 
-Types: `event`, `workout`, `journal`. `GET /api/v1/entries?kind=journal&limit=50` lists entries. `PATCH /api/v1/entries/{id}` updates `title`, `details`, `starts_at`, or `completed`; `DELETE` removes it. Dates must carry a timezone and are stored in UTC. SQLite persists on the Docker volume.
+Types: `event`, `workout`, `journal`. `GET /api/v1/entries?kind=journal&limit=50&offset=0` lists a page of entries (max 200 per page). `PATCH /api/v1/entries/{id}` updates `title`, `details`, `starts_at`, or `completed`; `DELETE` removes it. Dates must carry a timezone and are stored in UTC. SQLite persists on the Docker volume.
 
 ## Deploy on the VPS
 
