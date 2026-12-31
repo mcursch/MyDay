@@ -56,7 +56,7 @@ sudo systemctl start myday-autodeploy.service
 systemctl status myday-autodeploy.timer
 ```
 
-After a laptop change is pushed to `main`, the timer fetches it, fast-forwards the clean VPS checkout, builds the Docker image, waits for the container health check, then records the deployed SHA. Failed builds are retried on the next tick; a dirty checkout or force-push is refused. Check `journalctl -u myday-autodeploy.service -n 100 --no-pager` and `cat /var/lib/myday-autodeploy/last-success` for status. The ignored `.env` and Docker data volume are not touched. **Anyone with push access to `main` can thereby deploy code on the VPS**; use branch protection/reviews if that trust is too broad.
+After a laptop change is pushed to `main`, the timer fetches it, fast-forwards the clean VPS checkout, builds the Docker image, waits for the container health check, then records the deployed SHA. Failed builds are retried on the next tick; a dirty checkout or force-push is refused. Check `journalctl -u myday-autodeploy.service -n 100 --no-pager` and `cat /var/lib/myday-autodeploy/last-success` for status. The ignored `.env` and Docker data volume are not touched. If you edit the poller or systemd unit files themselves, re-run the install commands above; the installed service files do not self-update. **Anyone with push access to `main` can thereby deploy code on the VPS**; use branch protection/reviews if that trust is too broad.
 
 ## Connect Claude
 
