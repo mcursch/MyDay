@@ -42,6 +42,22 @@ Types: `event`, `workout`, `journal`. `GET /api/v1/entries?kind=journal&limit=50
 
 The base `compose.yaml` binds a local-only port; **without the Traefik override the site is NOT publicly reachable**. The override matches this VPS's existing host-network Traefik Docker provider, `websecure` entrypoint, and `letsencrypt` resolver; it adds a separate MyDay hostname without changing Hermes routes. Never expose port 8000 directly or use HTTP for tokens.
 
+### Automatic deployment (VPS)
+
+The VPS can check GitHub `main` about every five minutes without an inbound webhook or GitHub deploy secret. Install the versioned poller and systemd units once on the VPS:
+
+```bash
+cd /docker/myday
+sudo install -m 755 deploy/auto-deploy.sh /usr/local/sbin/myday-autodeploy
+sudo install -m 644 deploy/myday-autodeploy.service deploy/myday-autodeploy.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now myday-autodeploy.timer
+sudo systemctl start myday-autodeploy.service
+systemctl status myday-autodeploy.timer
+```
+
+After a laptop change is pushed to `main`, the timer fetches it, fast-forwards the clean VPS checkout, builds the Docker image, waits for the container health check, then records the deployed SHA. Failed builds are retried on the next tick; a dirty checkout or force-push is refused. Check `journalctl -u myday-autodeploy.service -n 100 --no-pager` and `cat /var/lib/myday-autodeploy/last-success` for status. The ignored `.env` and Docker data volume are not touched. **Anyone with push access to `main` can thereby deploy code on the VPS**; use branch protection/reviews if that trust is too broad.
+
 ## Connect Claude
 
 In Claude's connectors page choose **+ Add → Add custom connector**, enter the remote MCP URL `https://myday.srv1891388.hstgr.cloud/mcp/` (the server also accepts `/mcp` without a trailing slash), sign-in method **API key**, send as **Authorization: Bearer** and enter only the raw `MYDAY_READ_TOKEN` value. Claude adds the `Bearer` prefix automatically. This exposes `list_entries`, `today_summary`, and `show_myday` read-only tools to Claude. Ask Claude **“Show my MyDay dashboard”** to call `show_myday` and render the interactive in-chat card. Its Refresh button fetches current entries through MCP; no API token is embedded in the UI. The REST write token is for adding entries and must not be entered as the Claude key. Claude's pin/side-panel interface may depend on the account and client; an inline card does not guarantee a persistent pinned widget.
