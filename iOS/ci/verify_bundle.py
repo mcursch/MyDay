@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Reject an iOS archive without the Info.plist metadata Apple requires."""
+
+import plistlib
+import sys
+from pathlib import Path
+
+
+EXPECTED_BUNDLE_ID = "com.mcursch.MyDayMobile"
+PORTRAIT = "UIInterfaceOrientationPortrait"
+IPAD = {
+    PORTRAIT,
+    "UIInterfaceOrientationPortraitUpsideDown",
+    "UIInterfaceOrientationLandscapeLeft",
+    "UIInterfaceOrientationLandscapeRight",
+}
+
+
+def validate(path: Path) -> None:
+    with path.open("rb") as file:
+        info = plistlib.load(file)
+    if info.get("CFBundleIdentifier") != EXPECTED_BUNDLE_ID:
+        raise ValueError("Unexpected or missing CFBundleIdentifier")
+    orientations = info.get("UISupportedInterfaceOrientations")
+    if not isinstance(orientations, list) or PORTRAIT not in orientations:
+        raise ValueError("Missing iPhone UISupportedInterfaceOrientations array")
+    ipad = info.get("UISupportedInterfaceOrientations~ipad")
+    if not isinstance(ipad, list) or not IPAD.issubset(set(ipad)):
+        raise ValueError("Missing or incomplete iPad orientation array")
+    print("Archived app bundle ID and orientation arrays verified")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: verify_bundle.py path/to/MyDayMobile.app/Info.plist")
+    try:
+        validate(Path(sys.argv[1]))
+    except (OSError, ValueError, plistlib.InvalidFileException) as error:
+        raise SystemExit(f"App bundle validation failed: {error}") from None

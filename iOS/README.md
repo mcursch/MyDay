@@ -29,7 +29,7 @@ Your paid Apple Developer membership allows this path, but a Mac/Xcode build and
 
 ### Cloud-build status and next steps
 
-`.github/workflows/ios-build.yml` runs Swift tests and an **unsigned iOS Simulator build** on GitHub macOS. `.github/workflows/ios-testflight.yml` validates an unsigned iOS **archive** on macOS 26 on push. A manual dispatch makes an unsigned archive and then asks Xcode to cloud-sign it **during export** and upload it; it is not verified until a signed upload succeeds and App Store Connect processes the build. An unsigned archive is not installable on a phone.
+`.github/workflows/ios-build.yml` runs Swift tests and an **unsigned iOS Simulator build** on GitHub macOS. `.github/workflows/ios-testflight.yml` validates an unsigned iOS **archive** on macOS 26 on push, including its bundle identifier and required iPhone/iPad orientation arrays. A manual dispatch makes an unsigned archive and then asks Xcode to cloud-sign it **during export** and upload it; it is not verified until a signed upload succeeds and App Store Connect processes the build. An unsigned archive is not installable on a phone.
 
 After registering the explicit bundle ID `com.mcursch.MyDayMobile` and creating its iOS app record in App Store Connect:
 
