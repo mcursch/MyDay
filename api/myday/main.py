@@ -113,10 +113,19 @@ def create_app(
             request.scope["raw_path"] = b"/mcp/"
         if path.startswith("/api/v1/") or path in ("/mcp", "/mcp/") or path.startswith("/mcp/"):
             supplied = request.headers.get("authorization", "")
+            scheme, separator, credential = supplied.partition(" ")
+            bearer_token = credential if separator and scheme.casefold() == "bearer" else ""
+            mcp_path = path.startswith("/mcp")
+            # A valid read/write token is required regardless of how the client
+            # labels the Authorization scheme. Claude's API-key UI may send the
+            # value unprefixed or via the api-key header; only MCP is lenient.
+            candidates = [bearer_token]
+            if mcp_path:
+                candidates.extend([supplied if not separator else credential, request.headers.get("api-key", "")])
             allowed = (write_token,) if path.startswith("/api/v1/") and request.method not in ("GET", "HEAD") else (read_token, write_token)
-            if not any(hmac.compare_digest(supplied, "Bearer " + token) for token in allowed if token):
-                if path.startswith("/mcp"):
-                    state = "absent" if not supplied else "invalid_bearer" if supplied.startswith("Bearer ") else "wrong_scheme"
+            if not any(hmac.compare_digest(candidate, token) for token in allowed for candidate in candidates if candidate and token):
+                if mcp_path:
+                    state = "absent" if not supplied and not request.headers.get("api-key") else "invalid_bearer" if scheme.casefold() == "bearer" else "unrecognized_key"
                     logger.warning("MCP authentication rejected: path=%s header=%s", path, state)
                 return JSONResponse({"detail": "Unauthorized"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
         return await call_next(request)
