@@ -19,7 +19,7 @@ In Xcode, select `MyDayMobile` → **Signing & Capabilities** → your Apple dev
 After the device build works in Xcode:
 
 1. Create the app record in App Store Connect with the **same bundle identifier** as `project.yml` and the iOS platform.
-2. In Xcode choose a generic iOS device destination, **Product → Archive**, then in Organizer **Distribute App → App Store Connect → Upload** with your team signing.
+2. In Xcode choose a generic iOS device destination, **Product → Archive**, then in Organizer **Distribute App → App Store Connect → Upload** with your team signing. Increase `CURRENT_PROJECT_VERSION` in `project.yml` and regenerate for each later upload.
 3. In App Store Connect → your app → **TestFlight**, create an internal testing group, add yourself as an App Store Connect user/tester, and assign the uploaded build. Complete any compliance questions shown for the build.
 4. Install Apple's **TestFlight** app on the iPhone, accept the invitation, and install MyDay.
 
