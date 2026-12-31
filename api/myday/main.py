@@ -79,6 +79,18 @@ def create_app(
         entries = [e for e in store.list(limit=200) if e["kind"] in ("event", "workout") and e["starts_at"] and e["starts_at"][:10] == today]
         return {"date_utc": today, "entries": entries}
 
+    widget_uri = "ui://myday/dashboard.html"
+
+    @mcp.tool(meta={"ui": {"resourceUri": widget_uri}})
+    def show_myday() -> dict:
+        """Open the interactive MyDay dashboard inside Claude. Read only."""
+        return {"entries": store.list(limit=100)}
+
+    @mcp.resource(widget_uri, mime_type="text/html;profile=mcp-app")
+    def myday_widget() -> str:
+        """Self-contained dashboard HTML for the MCP Apps host sandbox."""
+        return (assets / "widget.html").read_text(encoding="utf-8")
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if not read_token or not write_token or hmac.compare_digest(read_token, write_token):

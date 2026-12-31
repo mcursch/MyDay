@@ -1,12 +1,12 @@
 # MyDay
 
-A private daily dashboard with a same-origin REST API and a read-only Claude remote MCP connector.
+A private daily dashboard with a same-origin REST API and a read-only interactive Claude MCP App.
 
 - Frontend: React + Vite at `/`
 - Health: `GET /health` (public)
 - OpenAPI: `/docs` (schema only; no private data)
 - REST: `/api/v1/entries` and `/api/v1/today` (Bearer token)
-- Claude custom connector: `https://<host>/mcp/` (Bearer read token)
+- Claude custom connector: `https://<host>/mcp/` (Bearer read token); `show_myday` opens the in-chat dashboard
 
 ## Run locally
 
@@ -44,7 +44,7 @@ The base `compose.yaml` binds a local-only port; **without the Traefik override 
 
 ## Connect Claude
 
-In Claude's custom connector settings choose a remote MCP server URL `https://myday.srv1891388.hstgr.cloud/mcp/`, sign-in method **API key**, send as **Authorization: Bearer** and enter `MYDAY_READ_TOKEN`. This exposes `list_entries` and `today_summary` read-only tools to Claude. The REST write token is for adding entries and must not be entered as the Claude key. This is a text/tool connector, **not yet an interactive MCP App UI**; a visual inline Claude widget is a separate next step.
+In Claude's connectors page choose **+ Add → Add custom connector**, enter the remote MCP URL `https://myday.srv1891388.hstgr.cloud/mcp/`, sign-in method **API key**, send as **Authorization: Bearer** and enter `MYDAY_READ_TOKEN`. This exposes `list_entries`, `today_summary`, and `show_myday` read-only tools to Claude. Ask Claude **“Show my MyDay dashboard”** to call `show_myday` and render the interactive in-chat card. Its Refresh button fetches current entries through MCP; no API token is embedded in the UI. The REST write token is for adding entries and must not be entered as the Claude key. Claude's pin/side-panel interface may depend on the account and client; an inline card does not guarantee a persistent pinned widget.
 
 ## Tests
 

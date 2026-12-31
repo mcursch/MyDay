@@ -13,6 +13,7 @@ def client(tmp_path: Path) -> TestClient:
     assets = tmp_path / "dist"
     assets.mkdir(exist_ok=True)
     (assets / "index.html").write_text("<h1>MyDay test</h1>")
+    (assets / "widget.html").write_text("<html>MyDay widget</html>")
     return TestClient(create_app(db_path=str(tmp_path / "myday.db"), read_token="read-test", write_token="write-test", static_dir=assets))
 
 
@@ -53,7 +54,16 @@ def test_mcp_authenticated_initialize_and_list(tmp_path):
         assert result.json()["result"]["serverInfo"]["name"] == "MyDay"
         tools = c.post("/mcp/", headers=headers, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
         assert tools.status_code == 200, tools.text
-        assert {t["name"] for t in tools.json()["result"]["tools"]} >= {"today_summary", "list_entries"}
+        tool_list = tools.json()["result"]["tools"]
+        assert {t["name"] for t in tool_list} >= {"today_summary", "list_entries", "show_myday"}
+        widget_tool = next(t for t in tool_list if t["name"] == "show_myday")
+        assert widget_tool["_meta"]["ui"]["resourceUri"] == "ui://myday/dashboard.html"
+        resource = c.post("/mcp/", headers=headers, json={"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "ui://myday/dashboard.html"}})
+        assert resource.status_code == 200, resource.text
+        assert "MyDay widget" in json.dumps(resource.json())
+        widget = c.post("/mcp/", headers=headers, json={"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "show_myday", "arguments": {}}})
+        assert widget.status_code == 200, widget.text
+        assert "A productive day" in json.dumps(widget.json())
         call = c.post("/mcp/", headers=headers, json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_entries", "arguments": {"kind": "journal"}}})
         assert call.status_code == 200, call.text
         assert "A productive day" in json.dumps(call.json())

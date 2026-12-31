@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>MyDay widget</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, sans-serif; color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 16px; max-width: 700px; background: transparent; }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+    h1 { font-size: 20px; margin: 0; }
+    #status { font-size: 12px; opacity: .65; margin-left: auto; }
+    button { background: #2f8856; color: white; border: 0; border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+    button:disabled { opacity: .5; }
+    #entries { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    section { border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: 12px; padding: 12px; }
+    h2 { font-size: 14px; margin: 0 0 8px; color: #39a367; }
+    article { border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); padding: 9px 0; font-size: 13px; }
+    article strong, article time { display: block; }
+    article time, article p, .empty { opacity: .7; font-size: 12px; margin: 4px 0; }
+    .done { color: #39a367; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <header><h1>✳ MyDay</h1><span id="status">Loading…</span><button id="refresh" type="button">Refresh</button></header>
+  <div id="entries" aria-live="polite"></div>
+  <!--WIDGET_SCRIPT-->
+</body>
+</html>

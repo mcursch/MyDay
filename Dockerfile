@@ -5,6 +5,7 @@ RUN npm ci --no-audit --no-fund
 COPY MyDay/index.html MyDay/tsconfig*.json MyDay/vite.config.ts ./
 COPY MyDay/src ./src
 COPY MyDay/public ./public
+COPY MyDay/widget ./widget
 RUN npm run build
 
 FROM python:3.12-slim
