@@ -2,11 +2,16 @@ name: iOS unsigned build
 
 on:
   push:
+    branches-ignore:
+      - main
     paths:
       - 'iOS/App/**'
       - 'iOS/Core/**'
       - 'iOS/project.yml'
+      - 'iOS/ExportOptions-TestFlight.plist'
+      - 'iOS/ci/**'
       - '.github/workflows/ios-build.yml'
+      - '.github/workflows/ios-testflight.yml'
   workflow_dispatch:
 
 permissions:

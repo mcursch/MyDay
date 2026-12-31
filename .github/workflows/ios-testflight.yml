@@ -2,7 +2,11 @@ name: iOS TestFlight
 
 on:
   push:
+    branches:
+      - main
     paths:
+      - 'iOS/App/**'
+      - 'iOS/Core/**'
       - '.github/workflows/ios-testflight.yml'
       - 'iOS/ExportOptions-TestFlight.plist'
       - 'iOS/ci/**'
@@ -11,6 +15,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ios-testflight-main
+  cancel-in-progress: false
 
 jobs:
   preflight:
@@ -37,7 +45,7 @@ jobs:
             "$RUNNER_TEMP/MyDayPreflight.xcarchive/Products/Applications/MyDayMobile.app/Info.plist"
 
   upload:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     needs: preflight
     environment: testflight
     runs-on: macos-26
