@@ -27,6 +27,10 @@ After the device build works in Xcode:
 
 Your paid Apple Developer membership allows this path, but a Mac/Xcode build and signing step (or a configured macOS cloud build) is still required. The Linux Hermes host cannot build/sign an iOS app or upload a TestFlight build on its own. No signing credentials or API keys belong in this repository or chat.
 
+### Cloud-build status
+
+`.github/workflows/ios-build.yml` runs `swift test`, generates the Xcode project, and builds an **unsigned iOS Simulator app** on GitHub's macOS runner. This catches SwiftUI and project-generation failures, but it produces **no installable TestFlight build**. To distribute without a personal Mac, first create an iOS app record in App Store Connect for the bundle identifier in `project.yml`, then configure Apple distribution signing and App Store Connect upload credentials as encrypted GitHub Actions secrets (never commit or paste them into chat). A separate signed archive/upload workflow can then be added and verified. Finally, add yourself as an internal tester and install from TestFlight on your phone.
+
 ## Development and tests
 
 The generated `.xcodeproj` is ignored; `project.yml`, app source, and the local Swift package are versioned. Regenerate after changing project settings. The `MyDayCore` package builds and tests on Linux:

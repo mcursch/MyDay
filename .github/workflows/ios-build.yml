@@ -3,7 +3,9 @@ name: iOS unsigned build
 on:
   push:
     paths:
-      - 'iOS/**'
+      - 'iOS/App/**'
+      - 'iOS/Core/**'
+      - 'iOS/project.yml'
       - '.github/workflows/ios-build.yml'
   workflow_dispatch:
 
