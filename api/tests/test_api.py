@@ -1,0 +1,59 @@
+import json
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from myday.main import create_app
+
+READ = {"Authorization": "Bearer read-test"}
+WRITE = {"Authorization": "Bearer write-test"}
+
+
+def client(tmp_path: Path) -> TestClient:
+    assets = tmp_path / "dist"
+    assets.mkdir(exist_ok=True)
+    (assets / "index.html").write_text("<h1>MyDay test</h1>")
+    return TestClient(create_app(db_path=str(tmp_path / "myday.db"), read_token="read-test", write_token="write-test", static_dir=assets))
+
+
+def test_api_auth_crud_and_persistence(tmp_path):
+    with client(tmp_path) as c:
+        assert c.get("/health").json() == {"status": "ok"}
+        assert "MyDay test" in c.get("/").text
+        assert c.get("/api/v1/entries").status_code == 401
+        assert c.post("/api/v1/entries", headers=READ, json={"kind": "event", "title": "No"}).status_code == 401
+        assert c.post("/api/v1/entries", headers=WRITE, json={"kind": "event", "title": ""}).status_code == 422
+        created = c.post("/api/v1/entries", headers=WRITE, json={"kind": "event", "title": "Dentist", "starts_at": "2026-12-31T15:00:00Z"})
+        assert created.status_code == 201, created.text
+        entry_id = created.json()["id"]
+        assert c.post("/api/v1/entries", headers=WRITE, json={"kind": "event", "title": "No timezone", "starts_at": "2026-12-31T15:00:00"}).status_code == 422
+        assert c.get("/api/v1/entries", headers=READ).json()[0]["title"] == "Dentist"
+        assert c.get(f"/api/v1/entries/{entry_id}", headers=READ).status_code == 200
+        assert c.patch(f"/api/v1/entries/{entry_id}", headers=READ, json={"completed": True}).status_code == 401
+        updated = c.patch(f"/api/v1/entries/{entry_id}", headers=WRITE, json={"completed": True})
+        assert updated.json()["completed"] is True
+        assert c.get("/api/v1/today", headers=READ).status_code == 200
+        assert c.patch(f"/api/v1/entries/{entry_id}", headers=WRITE, json={"title": None}).status_code == 422
+    with client(tmp_path) as c:
+        assert c.get(f"/api/v1/entries/{entry_id}", headers=READ).json()["completed"] is True
+        assert c.delete(f"/api/v1/entries/{entry_id}", headers=WRITE).status_code == 204
+        assert c.get(f"/api/v1/entries/{entry_id}", headers=READ).status_code == 404
+    with client(tmp_path) as c:
+        assert c.get("/api/v1/entries", headers=READ).json() == []
+
+
+def test_mcp_authenticated_initialize_and_list(tmp_path):
+    with client(tmp_path) as c:
+        c.post("/api/v1/entries", headers=WRITE, json={"kind": "journal", "title": "A productive day"})
+        headers = {**READ, "Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+        init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "myday-test", "version": "0.1"}}}
+        assert c.post("/mcp/", headers={k:v for k,v in headers.items() if k != "Authorization"}, json=init).status_code == 401
+        result = c.post("/mcp/", headers=headers, json=init)
+        assert result.status_code == 200, result.text
+        assert result.json()["result"]["serverInfo"]["name"] == "MyDay"
+        tools = c.post("/mcp/", headers=headers, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        assert tools.status_code == 200, tools.text
+        assert {t["name"] for t in tools.json()["result"]["tools"]} >= {"today_summary", "list_entries"}
+        call = c.post("/mcp/", headers=headers, json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_entries", "arguments": {"kind": "journal"}}})
+        assert call.status_code == 200, call.text
+        assert "A productive day" in json.dumps(call.json())

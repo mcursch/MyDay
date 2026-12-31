@@ -1,0 +1,21 @@
+# Local credentials and database state
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+*.pyc
+
+# Frontend build/dependencies (nested .gitignore also applies)
+node_modules/
+dist/
+
+# OS/editor
+.DS_Store

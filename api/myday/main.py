@@ -1,0 +1,163 @@
+"""Same-origin REST frontend and authenticated remote MCP endpoint."""
+from __future__ import annotations
+
+import hmac
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from mcp.server import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import BaseModel, Field, field_validator
+
+from .store import Store
+
+Kind = Literal["event", "workout", "journal"]
+
+
+class EntryCreate(BaseModel):
+    kind: Kind
+    title: str = Field(min_length=1, max_length=200)
+    details: str = Field(default="", max_length=10000)
+    starts_at: datetime | None = None
+
+    @field_validator("starts_at")
+    @classmethod
+    def require_timezone(cls, value):
+        if value is not None and value.tzinfo is None:
+            raise ValueError("starts_at must include a timezone")
+        return value.astimezone(timezone.utc) if value is not None else None
+
+
+class EntryUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    details: str | None = Field(default=None, max_length=10000)
+    starts_at: datetime | None = None
+    completed: bool | None = None
+
+    @field_validator("starts_at")
+    @classmethod
+    def require_timezone(cls, value):
+        return EntryCreate.require_timezone(value)
+
+    @field_validator("title", "details", "completed")
+    @classmethod
+    def non_null_fields(cls, value):
+        if value is None:
+            raise ValueError("This field cannot be null")
+        return value
+
+
+def create_app(
+    *, db_path: str | None = None, read_token: str | None = None,
+    write_token: str | None = None, static_dir: str | Path | None = None,
+    public_host: str | None = None,
+) -> FastAPI:
+    read_token = read_token if read_token is not None else os.getenv("MYDAY_READ_TOKEN", "")
+    write_token = write_token if write_token is not None else os.getenv("MYDAY_WRITE_TOKEN", "")
+    db_path = db_path or os.getenv("MYDAY_DB", str(Path(__file__).resolve().parents[1] / "myday-dev.db"))
+    public_host = public_host if public_host is not None else os.getenv("MYDAY_PUBLIC_HOST", "")
+    assets = Path(static_dir) if static_dir is not None else Path(os.getenv("MYDAY_STATIC_DIR", str(Path(__file__).resolve().parents[2] / "MyDay" / "dist")))
+    store = Store(db_path)
+    mcp = MCPServer("MyDay", instructions="Read the user's MyDay events, workouts, and journal entries. Do not infer missing records.")
+
+    @mcp.tool()
+    def list_entries(kind: Kind | None = None, limit: int = 30) -> list[dict]:
+        """List MyDay entries (event, workout, or journal). Read only."""
+        return store.list(kind=kind, limit=max(1, min(limit, 100)))
+
+    @mcp.tool()
+    def today_summary() -> dict:
+        """List today's MyDay events and workouts in UTC. Read only."""
+        today = datetime.now(timezone.utc).date().isoformat()
+        entries = [e for e in store.list(limit=200) if e["kind"] in ("event", "workout") and e["starts_at"] and e["starts_at"][:10] == today]
+        return {"date_utc": today, "entries": entries}
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if not read_token or not write_token or hmac.compare_digest(read_token, write_token):
+            raise RuntimeError("Set distinct MYDAY_READ_TOKEN and MYDAY_WRITE_TOKEN before starting MyDay")
+        async with mcp.session_manager.run():
+            yield
+
+    app = FastAPI(title="MyDay API", version="0.1.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def authorize(request: Request, call_next):
+        path = request.url.path
+        if path.startswith("/api/v1/") or path in ("/mcp", "/mcp/") or path.startswith("/mcp/"):
+            supplied = request.headers.get("authorization", "")
+            allowed = (write_token,) if path.startswith("/api/v1/") and request.method not in ("GET", "HEAD") else (read_token, write_token)
+            if not any(hmac.compare_digest(supplied, "Bearer " + token) for token in allowed if token):
+                return JSONResponse({"detail": "Unauthorized"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        return await call_next(request)
+
+    @app.get("/health")
+    def health():
+        return {"status": "ok"}
+
+    @app.get("/api/v1/entries")
+    def get_entries(kind: Kind | None = None, limit: int = Query(default=100, ge=1, le=200)):
+        return store.list(kind, limit)
+
+    @app.get("/api/v1/entries/{entry_id}")
+    def get_entry(entry_id: str):
+        entry = store.get(entry_id)
+        if not entry:
+            raise HTTPException(404, "Entry not found")
+        return entry
+
+    @app.post("/api/v1/entries", status_code=201)
+    def create_entry(entry: EntryCreate):
+        payload = entry.model_dump(mode="json")
+        return store.create(payload)
+
+    @app.patch("/api/v1/entries/{entry_id}")
+    def update_entry(entry_id: str, entry: EntryUpdate):
+        payload = entry.model_dump(mode="json", exclude_unset=True)
+        result = store.update(entry_id, payload)
+        if not result:
+            raise HTTPException(404, "Entry not found")
+        return result
+
+    @app.delete("/api/v1/entries/{entry_id}", status_code=204)
+    def delete_entry(entry_id: str):
+        if not store.delete(entry_id):
+            raise HTTPException(404, "Entry not found")
+
+    @app.get("/api/v1/today")
+    def get_today():
+        today = datetime.now(timezone.utc).date().isoformat()
+        entries = [e for e in store.list(limit=200) if e["kind"] in ("event", "workout") and e["starts_at"] and e["starts_at"][:10] == today]
+        return {"date_utc": today, "entries": entries}
+
+    hosts = ["localhost:*", "127.0.0.1:*", "testserver"]
+    if public_host:
+        hosts.extend([public_host, f"{public_host}:443"])
+    app.mount("/mcp", mcp.streamable_http_app(
+        streamable_http_path="/", stateless_http=True, json_response=True,
+        transport_security=TransportSecuritySettings(allowed_hosts=hosts),
+    ))
+
+    if (assets / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=assets / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def frontend(path: str):
+        if path.startswith(("api/", "mcp")) or path in ("docs", "openapi.json"):
+            raise HTTPException(404)
+        file = assets / "index.html"
+        if not file.is_file():
+            raise HTTPException(404, "Frontend not built yet")
+        return FileResponse(file, headers={"Cache-Control": "no-store"})
+
+    return app
+
+
+app = create_app()

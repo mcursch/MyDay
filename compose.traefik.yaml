@@ -1,0 +1,17 @@
+# Optional: only use after confirming the host Traefik Docker network and TLS resolver.
+services:
+  myday:
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK:?Set TRAEFIK_NETWORK}
+      - traefik.http.routers.myday.rule=Host(`${MYDAY_PUBLIC_HOST:?Set MYDAY_PUBLIC_HOST}`)
+      - traefik.http.routers.myday.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.myday.tls=true
+      - traefik.http.routers.myday.tls.certresolver=${TRAEFIK_CERTRESOLVER:?Set TRAEFIK_CERTRESOLVER}
+      - traefik.http.services.myday.loadbalancer.server.port=8000
+networks:
+  proxy:
+    external: true
+    name: ${TRAEFIK_NETWORK:?Set TRAEFIK_NETWORK}
