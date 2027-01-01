@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import EventKit
 import MyDayCore
 
 /// The VPS is authoritative. A separate on-device JSON file caches server records for offline reading.
@@ -25,6 +26,9 @@ final class MyDayStore: ObservableObject {
     private let cache: LocalEntryRepository
     private let expenseCache: LocalRepository<Expense>
     private var token: String?
+    private var refreshAgain = false
+    private var calendarChange: Task<Void, Never>?
+    private var calendarObserver: AnyCancellable?
 
     init() {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -40,6 +44,8 @@ final class MyDayStore: ObservableObject {
         } catch {
             errorMessage = "Could not open the local cache: \(error.localizedDescription)"
         }
+        calendarObserver = NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.calendarChanged() } }
     }
 
     private func client() throws -> MyDayClient {
@@ -60,7 +66,7 @@ final class MyDayStore: ObservableObject {
             receive(remote)
             await refreshExpenses()
             await refreshStrength()
-            await syncImports()
+            await syncImports(remote)
             return true
         } catch {
             errorMessage = error.localizedDescription
@@ -68,16 +74,43 @@ final class MyDayStore: ObservableObject {
         }
     }
 
+    /// Calendar changes often arrive in bursts, including the ones MyDay just made.
+    private func calendarChanged() {
+        guard enabledImports.contains(.appleCalendar), isConnected else { return }
+        calendarChange?.cancel()
+        calendarChange = Task {
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { syncSoon() }
+        }
+    }
+
+    /// Runs a refresh now, or right after the one in progress.
+    private func syncSoon() {
+        refreshAgain = isRefreshing
+        if !isRefreshing { Task { await refresh() } }
+    }
+
+    private func eventsChanged(_ kind: EntryKind) {
+        if kind == .event, enabledImports.contains(.appleCalendar) { syncSoon() }
+    }
+
     func refresh() async {
         guard isConnected, !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
+        repeat {
+            refreshAgain = false
+            await refreshOnce()
+        } while refreshAgain && isConnected
+    }
+
+    private func refreshOnce() async {
         do {
             let remote = try await client().listEntries()
             receive(remote)
             await refreshExpenses()
             await refreshStrength()
-            await syncImports()
+            await syncImports(remote)
         } catch MyDayError.unauthorized {
             // The server ended this session (new password, sign-out, or the move to accounts).
             clearSession()
@@ -101,6 +134,7 @@ final class MyDayStore: ObservableObject {
             errorMessage = nil
             cacheSnapshot()
             if created.kind == .workout { Task { await refreshStrength() } }
+            eventsChanged(created.kind)
             return true
         } catch {
             errorMessage = "Not saved to MyDay: \(error.localizedDescription)"
@@ -128,6 +162,7 @@ final class MyDayStore: ObservableObject {
             errorMessage = nil
             cacheSnapshot()
             if entry.kind == .workout { await refreshStrength() }
+            eventsChanged(entry.kind)
         } catch {
             errorMessage = "Not deleted from MyDay: \(error.localizedDescription)"
         }
@@ -185,8 +220,14 @@ final class MyDayStore: ObservableObject {
 
     /// Uploads enabled sources, then reads everything back. A failed read never uploads,
     /// so a locked phone or revoked permission cannot erase the server's copy by accident.
-    private func syncImports() async {
+    /// The calendar is only synced with entries that were just loaded; an old list would look like deletions.
+    private func syncImports(_ remote: [Entry]? = nil) async {
         importMessage = nil
+        if let remote, enabledImports.contains(.appleCalendar) {
+            do {
+                if try await CalendarSync.shared.sync(remote, server: server, client: client()) { receive(try await client().listEntries()) }
+            } catch { importMessage = "Apple Calendar: \(error.localizedDescription)" }
+        }
         for source in ImportSource.allCases where enabledImports.contains(source) {
             do { try await upload(source) } catch { importMessage = "\(source.title): \(error.localizedDescription)" }
         }
@@ -208,7 +249,7 @@ final class MyDayStore: ObservableObject {
             items = try await HealthImporter.items(in: window)
         case .appleCalendar:
             window = ImportWindow(daysBack: 7, daysAhead: 30)
-            items = try CalendarImporter.items(in: window)
+            items = try CalendarImporter.items(in: window, server: server)
         }
         try await client().replaceImports(source, from: window.first, to: window.last, items: items)
     }
@@ -247,9 +288,11 @@ final class MyDayStore: ObservableObject {
             } else {
                 try await client().deleteImports(source)
                 enabledImports.remove(source)
+                if source == .appleCalendar { CalendarSync.shared.forgetAll() }
             }
             UserDefaults.standard.set(enabledImports.map(\.rawValue), forKey: "enabledImports")
-            await syncImports()
+            let remote = enabled && source == .appleCalendar ? try await client().listEntries() : nil
+            await syncImports(remote)
         } catch {
             importMessage = error.localizedDescription
         }
@@ -264,6 +307,7 @@ final class MyDayStore: ObservableObject {
         TokenVault.clear()
         token = nil
         isConnected = false
+        CalendarSync.shared.forgetAll()
         entries = []
         expenses = []
         imports = []

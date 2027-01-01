@@ -60,6 +60,17 @@ public struct EntryDraft: Encodable, Sendable {
         self.details = details
         self.startsAt = date.map { ISO8601DateFormatter().string(from: $0) }
     }
+
+    private enum CodingKeys: String, CodingKey { case kind, title, details, startsAt, exercises }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(title, forKey: .title)
+        try container.encode(details, forKey: .details)
+        try container.encode(startsAt, forKey: .startsAt) // Sent even when nil, so an edit can clear the date.
+        try container.encode(exercises, forKey: .exercises)
+    }
 }
 
 public enum MyDayError: Error, Equatable, LocalizedError, Sendable {

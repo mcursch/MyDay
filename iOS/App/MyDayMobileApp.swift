@@ -185,6 +185,7 @@ private struct EntryListView: View {
             if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
             let items = store.entries.filter { $0.kind == kind }
             let imported = importedItems
+            if kind == .event { CalendarStatus(store: store) }
             if kind == .workout, let report = store.strength {
                 Section { NavigationLink { StrengthView(store: store) } label: { StrengthRow(report: report) } }
             }
@@ -192,7 +193,11 @@ private struct EntryListView: View {
                 Section("Health · \(health.day)") { HealthSummary(item: health) }
             }
             if !imported.isEmpty {
-                Section(kind == .event ? "Calendar" : "From Apple Health") { ForEach(imported) { ImportedRow(item: $0) } }
+                Section(kind == .event ? "Calendar" : "From Apple Health") {
+                    ForEach(imported) { item in
+                        if kind == .event { CalendarRow(store: store, item: item) } else { ImportedRow(item: item) }
+                    }
+                }
             }
             if items.isEmpty && !imported.isEmpty {
                 EmptyView()
@@ -250,13 +255,13 @@ private struct EntryCard: View {
                 }
             }
             Spacer(minLength: 0)
-            if entry.kind == .workout {
-                Button { editing = true } label: { Image(systemName: "pencil") }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Edit \(entry.title)")
-            }
+            Button { editing = true } label: { Image(systemName: "pencil") }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Edit \(entry.title)")
         }
-        .sheet(isPresented: $editing) { WorkoutEditor(store: store, entry: entry) }
+        .sheet(isPresented: $editing) {
+            if entry.kind == .workout { WorkoutEditor(store: store, entry: entry) } else { AddEntrySheet(store: store, initialKind: entry.kind, entry: entry) }
+        }
         .padding(.vertical, 5)
     }
 }
@@ -264,6 +269,7 @@ private struct EntryCard: View {
 private struct AddEntrySheet: View {
     @ObservedObject var store: MyDayStore
     let initialKind: EntryKind
+    var entry: Entry?
     @Environment(\.dismiss) private var dismiss
     @State private var kind: EntryKind = .event
     @State private var title = ""
@@ -275,8 +281,10 @@ private struct AddEntrySheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Type", selection: $kind) {
-                    ForEach([EntryKind.event, .journal]) { kind in Text(kind.title).tag(kind) }
+                if entry == nil {
+                    Picker("Type", selection: $kind) {
+                        ForEach([EntryKind.event, .journal]) { kind in Text(kind.title).tag(kind) }
+                    }
                 }
                 TextField("Title", text: $title)
                 Section("Details") { TextEditor(text: $details).frame(minHeight: 100) }
@@ -286,7 +294,7 @@ private struct AddEntrySheet: View {
                 }
                 if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
             }
-            .navigationTitle("New entry")
+            .navigationTitle(entry == nil ? "New entry" : "Edit \(kind.title.lowercased())")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -295,15 +303,21 @@ private struct AddEntrySheet: View {
                         saving = true
                         Task {
                             let draft = EntryDraft(kind: kind, title: title, details: details,
-                                                   date: hasDate && kind != .journal ? date : nil)
-                            if await store.add(draft) { dismiss() }
+                                                   date: kind == .journal ? entry?.date : hasDate ? date : nil)
+                            if await store.add(draft, replacing: entry?.id) { dismiss() }
                             saving = false
                         }
                     }
                     .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || saving)
                 }
             }
-            .onAppear { kind = initialKind }
+            .onAppear {
+                kind = initialKind
+                title = entry?.title ?? ""
+                details = entry?.details ?? ""
+                date = entry?.date ?? .now
+                hasDate = entry == nil || entry?.date != nil // Only dated events can be in the calendar.
+            }
         }
     }
 }

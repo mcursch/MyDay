@@ -1,5 +1,42 @@
+import EventKit
 import SwiftUI
 import MyDayCore
+
+/// An imported calendar event that opens in Apple's editor when this iPhone can change it.
+struct CalendarRow: View {
+    @ObservedObject var store: MyDayStore
+    let item: ImportedItem
+    @State private var editing: EKEvent?
+
+    var body: some View {
+        Button { editing = CalendarSync.shared.editableEvent(for: item) } label: { ImportedRow(item: item).contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .sheet(item: $editing) { event in
+                CalendarEventEditor(event: event) { editing = nil; Task { await store.refresh() } }.ignoresSafeArea()
+            }
+    }
+}
+
+extension EKEvent: @retroactive Identifiable {
+    public var id: String { calendarItemIdentifier }
+}
+
+/// Shown on Events, so a calendar that is off or failing is never a mystery.
+struct CalendarStatus: View {
+    @ObservedObject var store: MyDayStore
+
+    var body: some View {
+        if !store.enabledImports.contains(.appleCalendar) {
+            Section {
+                Button { Task { await store.setImport(.appleCalendar, enabled: true) } } label: { Label("Connect your calendar", systemImage: "calendar.badge.plus") }
+                    .disabled(store.changingImports)
+                if let message = store.importMessage { Text(message).font(.footnote).foregroundStyle(.red) }
+            } footer: { Text("Shows your calendar events here, and adds your MyDay events to your calendar.") }
+        } else if let message = store.importMessage {
+            Section { Text(message).font(.footnote).foregroundStyle(.red) }
+        }
+    }
+}
 
 struct ImportedRow: View {
     let item: ImportedItem
@@ -59,7 +96,7 @@ struct ImportSettings: View {
             }
             if let message = store.importMessage { Text(message).font(.footnote).foregroundStyle(.red) }
         } header: { Text("Connected apps") } footer: {
-            Text("MyDay copies workouts, sleep and daily health totals (30 days) and calendar events (past 7 days, next 30) to your MyDay server when the app opens or refreshes. They are not shared with Claude. Turning a source off deletes its copies from the server.")
+            Text("MyDay copies workouts, sleep and daily health totals (30 days) and calendar events (past 7 days, next 30) to your MyDay server when the app opens or refreshes. They are not shared with Claude. MyDay events with a date are added to a MyDay calendar, and changing or deleting one in either place changes both. Turning a source off deletes its copies from the server; events already in your calendar stay.")
         }
     }
 }

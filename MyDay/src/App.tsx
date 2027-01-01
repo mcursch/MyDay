@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState, useRef } from "react";
 import Accounts from "./components/Accounts";
 import Connections from "./components/Connections";
 import Finance from "./components/Finance";
@@ -39,6 +39,8 @@ function App() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [imports, setImports] = useState<ImportedItem[]>([]);
+  const [editing, setEditing] = useState<Entry | null>(null);
+  const addCard = useRef<HTMLElement>(null);
   const [logging, setLogging] = useState<Entry | "new" | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -78,20 +80,33 @@ function App() {
   useEffect(() => {
     sessionStorage.removeItem("myday_token"); // Left over from before accounts existed.
     void checkSession();
-    const signedOut = () => { setAuth("out"); setLogging(null); setEntries([]); setImports([]); setError(""); };
+    const signedOut = () => { setAuth("out"); setLogging(null); stopEditing(); setEntries([]); setImports([]); setError(""); };
     window.addEventListener(SIGNED_OUT, signedOut);
     return () => window.removeEventListener(SIGNED_OUT, signedOut);
   }, [checkSession]);
 
-  async function removeWorkout(entry: Entry) {
+  function stopEditing() {
+    setEditing(null); setTitle(""); setDetails(""); setStartsAt("");
+  }
+
+  function editEntry(entry: Entry) {
+    if (entry.kind === "workout") { setLogging(entry); return; }
+    setEditing(entry); setKind(entry.kind); setTitle(entry.title); setDetails(entry.details);
+    const date = entry.starts_at && new Date(entry.starts_at);
+    setStartsAt(date ? new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : "");
+    addCard.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  async function removeEntry(entry: Entry) {
     if (!window.confirm(`Delete "${entry.title}"?`)) return;
     try {
       const response = await send(`/api/v1/entries/${entry.id}`, "DELETE");
       if (!response.ok && response.status !== 404) throw new Error();
       if (logging !== "new" && logging?.id === entry.id) setLogging(null);
+      if (editing?.id === entry.id) stopEditing();
       await load();
     } catch {
-      setError("Could not delete the workout");
+      setError(`Could not delete "${entry.title}"`);
     }
   }
 
@@ -121,9 +136,10 @@ function App() {
     event.preventDefault();
     setBusy(true);
     try {
-      const response = await send("/api/v1/entries", "POST", { kind, title: title.trim(), details: details.trim(), starts_at: startsAt ? new Date(startsAt).toISOString() : null });
+      const body = { title: title.trim(), details: details.trim(), starts_at: startsAt ? new Date(startsAt).toISOString() : null };
+      const response = editing ? await send(`/api/v1/entries/${editing.id}`, "PATCH", body) : await send("/api/v1/entries", "POST", { ...body, kind });
       if (!response.ok) throw new Error("Could not save entry");
-      setTitle(""); setDetails(""); setStartsAt("");
+      stopEditing();
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save entry");
@@ -159,7 +175,7 @@ function App() {
                       <strong>{e.title}</strong>{e.starts_at && <time dateTime={e.starts_at}>{new Date(e.starts_at).toLocaleString()}</time>}
                       {e.details && <p>{e.details}</p>}{e.completed && <span className="done">Completed</span>}
                       {e.exercises && e.exercises.length > 0 && <ul className="sets">{e.exercises.map((x, n) => <li key={n}><b>{x.name}</b> {summary(x)}</li>)}</ul>}
-                      {entryKind === "workout" && <div className="entry-actions"><button className="plain-button" aria-label={`Edit ${e.title}`} onClick={() => setLogging(e)}>Edit</button><button className="plain-button" aria-label={`Delete ${e.title}`} onClick={() => void removeWorkout(e)}>Delete</button></div>}
+                      <div className="entry-actions"><button className="plain-button" aria-label={`Edit ${e.title}`} onClick={() => editEntry(e)}>Edit</button><button className="plain-button" aria-label={`Delete ${e.title}`} onClick={() => void removeEntry(e)}>Delete</button></div>
                     </div>)}
                 </div>
               </article>
@@ -169,13 +185,14 @@ function App() {
           <MuscleMap changed={entries} refreshKey={refreshKey} />
           <Finance refreshKey={refreshKey} />
           <Accounts refreshKey={refreshKey} />
-          <section className="card add-card"><div><div className="eyebrow">CAPTURE THE MOMENT</div><h2>Add to your day</h2><p>Events and journal notes, all in one place.</p></div>
+          <section className="card add-card" ref={addCard}><div><div className="eyebrow">CAPTURE THE MOMENT</div><h2>{editing ? `Edit ${editing.kind}` : "Add to your day"}</h2><p>Events and journal notes, all in one place.</p></div>
             <form onSubmit={addEntry} className="add-form">
-              <label>Type<select value={kind} onChange={e => setKind(e.target.value as Kind)}><option value="event">Event</option><option value="journal">Journal</option></select></label>
+              <label>Type<select value={kind} disabled={editing !== null} onChange={e => setKind(e.target.value as Kind)}><option value="event">Event</option><option value="journal">Journal</option></select></label>
               <label>Title<input maxLength={200} value={title} onChange={e => setTitle(e.target.value)} placeholder="What’s on your mind?" required /></label>
-              {kind !== "journal" && <label>When<input type="datetime-local" value={startsAt} onChange={e => setStartsAt(e.target.value)} /></label>}
+              {kind !== "journal" && <label>When (needed to reach your calendar)<input type="datetime-local" value={startsAt} onChange={e => setStartsAt(e.target.value)} /></label>}
               <label className="wide">Details<textarea maxLength={10000} value={details} onChange={e => setDetails(e.target.value)} placeholder="A little more context…" rows={3} /></label>
-              <button type="submit" disabled={busy}>{busy ? "Saving…" : "Add entry"}</button>
+              <button type="submit" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Add entry"}</button>
+              {editing && <button type="button" className="plain-button" onClick={stopEditing}>Cancel</button>}
             </form>
           </section>
         </>

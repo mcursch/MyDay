@@ -54,7 +54,7 @@ Expenses live at `/api/v1/expenses` with the same list, get, create, `PATCH`, an
 
 ## Connected apps
 
-The iPhone uploads Apple Health and Apple Calendar when enabled in Settings. The server syncs Oura, SnapTrade (read-only brokerages) and Plaid (bank transactions) hourly; each stays off until its keys and `MYDAY_ENCRYPTION_KEY` are in `.env` (see `.env.example`). User credentials are encrypted in SQLite, so back up the key separately from the database.
+The iPhone uploads Apple Health and Apple Calendar when enabled in Settings. Dated MyDay events also sync both ways with a "MyDay" calendar on the iPhone; this happens while the app is open, and `CalendarPlan.swift` holds the rules. The server syncs Oura, SnapTrade (read-only brokerages) and Plaid (bank transactions) hourly; each stays off until its keys and `MYDAY_ENCRYPTION_KEY` are in `.env` (see `.env.example`). User credentials are encrypted in SQLite, so back up the key separately from the database.
 
 - Register `https://<host>/connect/oura/callback` as the Oura redirect URI.
 - The SnapTrade Personal key may only access its owner's accounts. Serving anyone else needs a commercial key and per-user credentials.

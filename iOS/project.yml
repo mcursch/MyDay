@@ -35,4 +35,4 @@ targets:
         INFOPLIST_KEY_NSHealthShareUsageDescription: "MyDay shows your workouts, sleep and daily health totals, and copies them to your private MyDay server."
         # MyDay never writes Health data, but App Store Connect requires this key with the entitlement.
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: "MyDay only reads Health data. It does not add or change anything in Apple Health."
-        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "MyDay shows your calendar events alongside your day, and copies them to your private MyDay server."
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "MyDay shows your calendar events alongside your day, copies them to your private MyDay server, and adds and updates your MyDay events in your calendar."

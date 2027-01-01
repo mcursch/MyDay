@@ -17,28 +17,30 @@ struct ImportWindow {
 }
 
 enum DeviceImportError: LocalizedError {
-    case healthUnavailable, calendarDenied
+    case healthUnavailable, calendarDenied, noCalendar
 
     var errorDescription: String? {
         switch self {
         case .healthUnavailable: "Apple Health is not available on this device."
         case .calendarDenied: "Calendar access is off. Allow full access in Settings > Apps > MyDay."
+        case .noCalendar: "This iPhone has no calendar that MyDay can add events to."
         }
     }
 }
 
+@MainActor
 enum CalendarImporter {
     static func requestAccess() async throws {
-        guard try await EKEventStore().requestFullAccessToEvents() else { throw DeviceImportError.calendarDenied }
+        guard try await CalendarSync.shared.store.requestFullAccessToEvents() else { throw DeviceImportError.calendarDenied }
     }
 
-    static func items(in window: ImportWindow) throws -> [ImportedItem] {
+    static func items(in window: ImportWindow, server: URL) throws -> [ImportedItem] {
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { throw DeviceImportError.calendarDenied }
-        let store = EKEventStore()
+        let store = CalendarSync.shared.store
         let calendars = store.calendars(for: .event).filter { $0.type != .birthday }
         guard !calendars.isEmpty else { return [] }
         let predicate = store.predicateForEvents(withStart: window.first, end: window.end, calendars: calendars)
-        return store.events(matching: predicate).filter { $0.status != .canceled }.map { event in
+        return store.events(matching: predicate).filter { $0.status != .canceled && !CalendarSync.shared.isLinked($0, server: server) }.map { event in
             // Occurrences of a repeating event share an identifier, so the start time is part of the key.
             let key = "\(event.calendarItemIdentifier)|\(Int(event.startDate.timeIntervalSince1970))"
             let detail = [event.calendar.title, event.location ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
