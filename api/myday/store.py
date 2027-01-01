@@ -54,6 +54,10 @@ class Store:
                 token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, label TEXT NOT NULL,
                 created_at TEXT NOT NULL, expires_at TEXT NOT NULL
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS strength_profiles (user_id TEXT PRIMARY KEY, standard TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS bodyweights (
+                user_id TEXT NOT NULL, day TEXT NOT NULL, kg REAL NOT NULL, unit TEXT NOT NULL, PRIMARY KEY (user_id, day)
+            )""")
             db.execute("""CREATE TABLE IF NOT EXISTS connections (
                 user_id TEXT NOT NULL, provider TEXT NOT NULL, secret TEXT NOT NULL,
                 last_sync TEXT, error TEXT, PRIMARY KEY (user_id, provider)
@@ -107,6 +111,20 @@ class Store:
         with self.connect() as db:
             cur = db.execute("DELETE FROM entries WHERE id = ? AND user_id = ?", (entry_id, user_id))
             return cur.rowcount > 0
+
+    def strength_profile(self, user_id=OWNER):
+        """The chosen standard, and weigh-ins from oldest to newest."""
+        with self.connect() as db:
+            profile = db.execute("SELECT standard FROM strength_profiles WHERE user_id = ?", (user_id,)).fetchone()
+            weights = db.execute("SELECT day, kg, unit FROM bodyweights WHERE user_id = ? ORDER BY day", (user_id,)).fetchall()
+            return profile["standard"] if profile else None, [dict(row) for row in weights]
+
+    def save_strength_profile(self, standard, kg, unit, day, user_id=OWNER):
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO strength_profiles VALUES (?,?)", (user_id, standard))
+            latest = db.execute("SELECT kg, unit FROM bodyweights WHERE user_id = ? ORDER BY day DESC LIMIT 1", (user_id,)).fetchone()
+            if not latest or abs(latest["kg"] - kg) > 0.001 or latest["unit"] != unit:
+                db.execute("INSERT OR REPLACE INTO bodyweights VALUES (?,?,?,?)", (user_id, day, kg, unit))
 
     def list_expenses(self, limit=100, offset=0, user_id=OWNER):
         with self.connect() as db:

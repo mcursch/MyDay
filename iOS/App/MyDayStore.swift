@@ -17,6 +17,7 @@ final class MyDayStore: ObservableObject {
     @Published private(set) var changingImports = false
     @Published private(set) var importMessage: String?
     @Published private(set) var finance: FinanceSummary?
+    @Published private(set) var strength: StrengthReport?
     @Published private(set) var connections: [Connection] = []
     @Published private(set) var connectionMessage: String?
 
@@ -58,6 +59,7 @@ final class MyDayStore: ObservableObject {
             isConnected = true
             receive(remote)
             await refreshExpenses()
+            await refreshStrength()
             await syncImports()
             return true
         } catch {
@@ -74,6 +76,7 @@ final class MyDayStore: ObservableObject {
             let remote = try await client().listEntries()
             receive(remote)
             await refreshExpenses()
+            await refreshStrength()
             await syncImports()
         } catch MyDayError.unauthorized {
             // The server ended this session (new password, sign-out, or the move to accounts).
@@ -97,6 +100,7 @@ final class MyDayStore: ObservableObject {
             showingCachedData = false
             errorMessage = nil
             cacheSnapshot()
+            if created.kind == .workout { Task { await refreshStrength() } }
             return true
         } catch {
             errorMessage = "Not saved to MyDay: \(error.localizedDescription)"
@@ -123,8 +127,24 @@ final class MyDayStore: ObservableObject {
             showingCachedData = false
             errorMessage = nil
             cacheSnapshot()
+            if entry.kind == .workout { await refreshStrength() }
         } catch {
             errorMessage = "Not deleted from MyDay: \(error.localizedDescription)"
+        }
+    }
+
+    /// Ranks are extra: when they cannot load, the last ones stay and nothing else is affected.
+    func refreshStrength() async {
+        if let latest = try? await client().strength() { strength = latest }
+    }
+
+    /// Returns an error message, or nil when saved.
+    func saveStrengthProfile(_ profile: StrengthProfile) async -> String? {
+        do {
+            strength = try await client().saveStrengthProfile(profile)
+            return nil
+        } catch {
+            return "Not saved. Check your bodyweight and connection. \(error.localizedDescription)"
         }
     }
 
@@ -248,6 +268,7 @@ final class MyDayStore: ObservableObject {
         expenses = []
         imports = []
         finance = nil
+        strength = nil
         connections = []
         showingCachedData = false
         errorMessage = nil

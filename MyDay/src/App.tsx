@@ -4,6 +4,8 @@ import Connections from "./components/Connections";
 import Finance from "./components/Finance";
 import { HealthLine, ImportedItem, ImportedRow, importsFor, loadImports } from "./components/Imported";
 import SignIn, { PasswordForm } from "./components/SignIn";
+import ThemePicker from "./components/ThemePicker";
+import MuscleMap from "./components/MuscleMap";
 import WorkoutForm from "./components/WorkoutForm";
 import { Exercise, summary } from "./workouts";
 import { send, SIGNED_OUT } from "./api";
@@ -164,6 +166,7 @@ function App() {
             ))}
           </section>
           {logging && <WorkoutForm key={logging === "new" ? "new" : logging.id} workout={logging === "new" ? null : logging} history={entries.filter(e => e.kind === "workout")} onClose={() => setLogging(null)} onSaved={() => { setLogging(null); void load(); }} />}
+          <MuscleMap changed={entries} refreshKey={refreshKey} />
           <Finance refreshKey={refreshKey} />
           <Accounts refreshKey={refreshKey} />
           <section className="card add-card"><div><div className="eyebrow">CAPTURE THE MOMENT</div><h2>Add to your day</h2><p>Events and journal notes, all in one place.</p></div>
@@ -178,6 +181,7 @@ function App() {
         </>
       )}
       {signedIn && <Connections refreshKey={refreshKey} onChange={() => { void load(); setRefreshKey(k => k + 1); }} />}
+      {signedIn && <ThemePicker />}
       {signedIn && <PasswordForm />}
       <footer>MyDay · Your private space</footer>
     </main>

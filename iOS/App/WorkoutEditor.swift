@@ -246,6 +246,6 @@ private struct ExercisePicker: View {
     }
 
     private func row(_ name: String, _ type: ExerciseType, label: String? = nil) -> some View {
-        Button(label ?? name) { choose(name, type); dismiss() }.foregroundStyle(label == nil ? Color.primary : Color.accentColor)
+        Button(label ?? name) { choose(name, type); dismiss() }.foregroundStyle(label == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
     }
 }

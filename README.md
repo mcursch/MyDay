@@ -25,6 +25,10 @@ export MYDAY_WRITE_TOKEN="$(python3 -c 'import secrets;print(secrets.token_urlsa
 
 Open `http://localhost:8000` and create your account, using the write token as the setup code. HTTPS is required for remote use.
 
+## Muscle ranks
+
+`GET /api/v1/strength` ranks 13 muscle groups from Newbie to World class using the best estimated one-rep max on record, adjusted for bodyweight. `PUT /api/v1/strength/profile` sets `bodyweight`, `unit` and `standard` (`men` or `women`). The standards and the exercise-to-muscle table are approximations kept in `api/myday/strength.py`; custom exercises are not counted. Ranks and bodyweight are not available to Claude's connector.
+
 ## Accounts
 
 - The first visit creates the single account; the setup code is `MYDAY_WRITE_TOKEN`. It takes ownership of all existing data. Public sign-up does not exist.

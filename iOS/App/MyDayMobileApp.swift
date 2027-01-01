@@ -5,11 +5,12 @@ import MyDayCore
 struct MyDayMobileApp: App {
     @StateObject private var store = MyDayStore()
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(Theme.key) private var theme = Theme.green
 
     var body: some Scene {
         WindowGroup {
             RootView(store: store)
-                .tint(Color(red: 0.19, green: 0.53, blue: 0.34))
+                .tint(theme.tint)
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { Task { await store.refresh() } }
                 }
@@ -105,7 +106,7 @@ private struct TodayView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(20)
-                .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
+                .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
 
                 if store.showingCachedData {
                     Label("Showing last synced entries", systemImage: "wifi.slash")
@@ -184,6 +185,9 @@ private struct EntryListView: View {
             if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
             let items = store.entries.filter { $0.kind == kind }
             let imported = importedItems
+            if kind == .workout, let report = store.strength {
+                Section { NavigationLink { StrengthView(store: store) } label: { StrengthRow(report: report) } }
+            }
             if kind == .workout, let health = store.imports.last(where: { $0.kind == "health" }) {
                 Section("Health · \(health.day)") { HealthSummary(item: health) }
             }
@@ -226,7 +230,7 @@ private struct EntryCard: View {
             Button { Task { await store.toggle(entry) } } label: {
                 Image(systemName: entry.completed ? "checkmark.circle.fill" : "circle")
                     .font(.title2)
-                    .foregroundStyle(entry.completed ? Color.green : Color.secondary)
+                    .foregroundStyle(entry.completed ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(entry.completed ? "Mark incomplete" : "Mark complete")
@@ -307,9 +311,23 @@ private struct AddEntrySheet: View {
 private struct SettingsView: View {
     @ObservedObject var store: MyDayStore
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(Theme.key) private var theme = Theme.green
 
     var body: some View {
         Form {
+            Section("Color scheme") {
+                ForEach(Theme.allCases) { option in
+                    Button { theme = option } label: {
+                        HStack {
+                            Circle().fill(option.tint).frame(width: 18, height: 18)
+                            Text(option.title).foregroundStyle(.primary)
+                            Spacer()
+                            if theme == option { Image(systemName: "checkmark") }
+                        }
+                    }
+                    .accessibilityAddTraits(theme == option ? .isSelected : [])
+                }
+            }
             Section("Sync") {
                 Label("Connected to MyDay", systemImage: "checkmark.icloud")
                 Text("New entries and changes save to the VPS first. The phone keeps a read-only cache for offline viewing; unsent changes are not queued.")

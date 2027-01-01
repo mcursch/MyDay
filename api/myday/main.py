@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .auth import IDLE_DAYS, Auth, TooManyAttempts, hash_password, token_hash
 from .connectors import Connections, ConnectorError
+from . import strength
 from .store import OWNER, Store, combine_sources
 
 Kind = Literal["event", "workout", "journal"]
@@ -149,6 +150,22 @@ class ImportSnapshot(BaseModel):
         if self.first_day > self.last_day or any(not self.first_day <= i.day <= self.last_day for i in self.items):
             raise ValueError("Every item must fall between first_day and last_day")
         return self
+
+
+class StrengthProfile(BaseModel):
+    bodyweight: float = Field(ge=20, le=1000)
+    unit: Literal["lb", "kg"]
+    standard: Literal["men", "women"]
+
+    @model_validator(mode="after")
+    def plausible(self):
+        if not 20 <= self.kg <= 400:
+            raise ValueError("Enter a bodyweight between 20 and 400 kg")
+        return self
+
+    @property
+    def kg(self) -> float:
+        return self.bodyweight * (strength.LB if self.unit == "lb" else 1)
 
 
 class Login(BaseModel):
@@ -423,6 +440,16 @@ def create_app(
     @app.get("/api/v1/imports")
     def get_imports(first_day: date, last_day: date, user: User):
         return combine_sources(store.list_imports(first_day.isoformat(), last_day.isoformat(), ("event", "workout", "health"), user))
+
+    @app.get("/api/v1/strength")
+    def get_strength(user: User):
+        standard, weights = store.strength_profile(user)
+        return strength.report(store.list("workout", -1, 0, user), weights, standard, datetime.now(timezone.utc).date().isoformat())
+
+    @app.put("/api/v1/strength/profile")
+    def put_strength_profile(profile: StrengthProfile, user: User):
+        store.save_strength_profile(profile.standard, profile.kg, profile.unit, datetime.now(timezone.utc).date().isoformat(), user)
+        return get_strength(user)
 
     @app.get("/api/v1/finance")
     def get_finance(first_day: date, last_day: date, user: User):
