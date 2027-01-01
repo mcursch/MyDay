@@ -16,6 +16,10 @@ public struct ImportedItem: Codable, Sendable, Equatable, Identifiable {
     public var id: String { "\(source ?? "")|\(externalId)" }
     public var startDate: Date? { startsAt.flatMap { ISO8601DateFormatter().date(from: $0) } }
 
+    public var endDate: Date? { endsAt.flatMap { ISO8601DateFormatter().date(from: $0) } }
+    /// Shared by every occurrence of a repeating calendar event.
+    public var series: String { String(externalId.prefix { $0 != "|" }) }
+
     public init(externalId: String, kind: String, title: String, detail: String = "", day: Date,
                 start: Date? = nil, end: Date? = nil, allDay: Bool = false, data: [String: Double] = [:]) {
         self.externalId = String(externalId.prefix(400))

@@ -40,9 +40,17 @@ struct StrengthView: View {
                         MuscleFigure(muscles: report.muscles, showsBack: true, selected: selected, onSelect: pick)
                     }
                     .frame(maxWidth: .infinity).frame(height: 330)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 95), alignment: .leading)], alignment: .leading, spacing: 6) {
-                        key("Not ranked", nil)
-                        ForEach(Array(report.ranks.enumerated()), id: \.offset) { key($1, $0) }
+                    let keys: [(title: String, level: Int?)] = [("Not ranked", nil)] + report.ranks.enumerated().map { ($1, $0) }
+                    VStack(spacing: 6) {
+                        ForEach(0..<(keys.count + 2) / 3, id: \.self) { row in
+                            HStack {
+                                ForEach(0..<3, id: \.self) { column in
+                                    let index = row * 3 + column
+                                    Group { if index < keys.count { key(keys[index].title, keys[index].level) } else { Color.clear.frame(height: 1) } }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                        }
                     }
                 }
                 if let id = selected, let muscle = report.muscles.first(where: { $0.id == id }) {

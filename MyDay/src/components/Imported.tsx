@@ -2,7 +2,7 @@ import { send } from "../api";
 
 export type ImportedItem = {
   source: string; external_id: string; kind: string; title: string; detail: string;
-  day: string; starts_at: string | null; all_day: boolean; data: Record<string, number>;
+  day: string; starts_at: string | null; ends_at: string | null; all_day: boolean; data: Record<string, number>;
 };
 
 export const dayOffset = (offset: number) => {
@@ -17,10 +17,10 @@ export async function loadImports(): Promise<ImportedItem[]> {
   return await response.json() as ImportedItem[];
 }
 
-/** Upcoming calendar events soonest first; past workouts newest first. */
+/** Newest first, except events, which their panel sorts itself. */
 export function importsFor(kind: string, items: ImportedItem[]) {
   const matching = items.filter(i => i.kind === kind);
-  return kind === "event" ? matching.filter(i => i.day >= dayOffset(0)) : matching.reverse();
+  return kind === "event" ? matching : matching.reverse();
 }
 
 export function HealthLine({ items }: { items: ImportedItem[] }) {
@@ -42,7 +42,8 @@ export function HealthLine({ items }: { items: ImportedItem[] }) {
 export function ImportedRow({ item }: { item: ImportedItem }) {
   const facts = [item.data.minutes !== undefined && `${Math.round(item.data.minutes)} min`, item.data.kcal !== undefined && `${Math.round(item.data.kcal)} kcal`, item.detail].filter(Boolean);
   const start = item.starts_at && new Date(item.starts_at);
+  const last = start && item.all_day && item.ends_at ? new Date(Math.max(start.getTime(), new Date(item.ends_at).getTime() - 1000)).toLocaleDateString() : null;
   return <div className="entry"><strong>{item.title}</strong>
-    {start && <time dateTime={item.starts_at!}>{item.all_day ? `${start.toLocaleDateString()} · All day` : start.toLocaleString()}</time>}
+    {start && <time dateTime={item.starts_at!}>{item.all_day ? last && last !== start.toLocaleDateString() ? `${start.toLocaleDateString()} – ${last}` : `${start.toLocaleDateString()} · All day` : start.toLocaleString()}</time>}
     {facts.length > 0 && <p>{facts.join(" · ")}</p>}</div>;
 }

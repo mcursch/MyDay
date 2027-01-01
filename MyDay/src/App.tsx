@@ -4,6 +4,7 @@ import Connections from "./components/Connections";
 import Finance from "./components/Finance";
 import { HealthLine, ImportedItem, ImportedRow, importsFor, loadImports } from "./components/Imported";
 import SignIn, { PasswordForm } from "./components/SignIn";
+import EventsPanel, { EventRow } from "./components/EventsPanel";
 import ThemePicker from "./components/ThemePicker";
 import MuscleMap from "./components/MuscleMap";
 import WorkoutForm from "./components/WorkoutForm";
@@ -157,18 +158,11 @@ function App() {
     </div>
   );
 
-  /** Calendar and MyDay events share one list: upcoming soonest first, then undated, then past. */
-  function rowsFor(entryKind: Kind) {
-    const own = entries.filter(e => e.kind === entryKind).map(e => ({ at: e.starts_at, node: entryRow(e) }));
-    const imported = importsFor(entryKind, imports).map(i => ({ at: i.starts_at ?? `${i.day}T00:00:00`, node: <ImportedRow item={i} key={`${i.source}|${i.external_id}`} /> }));
-    if (entryKind !== "event") return [...imported, ...own].map(r => r.node);
-    const midnight = new Date().setHours(0, 0, 0, 0);
-    const time = (r: { at: string | null }) => r.at ? new Date(r.at).getTime() : null;
-    const all = [...own, ...imported].sort((a, b) => (time(a) ?? 0) - (time(b) ?? 0));
-    const upcoming = all.filter(r => (time(r) ?? -1) >= midnight), undated = all.filter(r => time(r) === null);
-    const past = all.filter(r => { const t = time(r); return t !== null && t < midnight; }).reverse();
-    return [...upcoming, ...undated, ...past].map(r => r.node);
-  }
+  const own = (entryKind: Kind) => entries.filter(e => e.kind === entryKind);
+  const eventRows: EventRow[] = [
+    ...own("event").map(e => ({ key: e.id, start: e.starts_at ? new Date(e.starts_at) : null, end: null, series: null, node: entryRow(e) })),
+    ...importsFor("event", imports).map(i => ({ key: `${i.source}|${i.external_id}`, start: new Date(i.starts_at ?? `${i.day}T00:00:00`), end: i.ends_at ? new Date(i.ends_at) : null, series: `${i.source}|${i.external_id.split("|")[0]}`, node: <ImportedRow item={i} /> })),
+  ];
 
   const today = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(new Date());
   return (
@@ -188,12 +182,14 @@ function App() {
           <section className="grid" aria-label="Your day">
             {kinds.map(({ kind: entryKind, label, icon }) => (
               <article className={`card ${entryKind}`} key={entryKind}>
-                <div className="card-head"><span className="icon" aria-hidden="true">{icon}</span><h2>{label}</h2><span className="count">{entries.filter(e => e.kind === entryKind).length + importsFor(entryKind, imports).length}</span>{entryKind === "workout" && <button className="plain-button push" onClick={() => setLogging("new")}>Log workout</button>}</div>
+                <div className="card-head"><span className="icon" aria-hidden="true">{icon}</span><h2>{label}</h2>{entryKind !== "event" && <span className="count">{own(entryKind).length + importsFor(entryKind, imports).length}</span>}{entryKind === "workout" && <button className="plain-button push" onClick={() => setLogging("new")}>Log workout</button>}</div>
                 <div className="card-body">
                   {entryKind === "workout" && <HealthLine items={imports} />}
-                  {importsFor(entryKind, imports).length + entries.filter(e => e.kind === entryKind).length === 0
-                    && <p className="empty">Nothing here yet. {entryKind === "workout" ? "Log your first workout." : `Add your first ${entryKind} below.`}</p>}
-                  {rowsFor(entryKind)}
+                  {entryKind === "event" ? <EventsPanel rows={eventRows} /> : <>
+                    {importsFor(entryKind, imports).length + own(entryKind).length === 0 && <p className="empty">Nothing here yet. {entryKind === "workout" ? "Log your first workout." : "Add your first journal note below."}</p>}
+                    {importsFor(entryKind, imports).map(i => <ImportedRow item={i} key={`${i.source}|${i.external_id}`} />)}
+                    {own(entryKind).map(entryRow)}
+                  </>}
                 </div>
               </article>
             ))}

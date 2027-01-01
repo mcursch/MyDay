@@ -267,6 +267,8 @@ struct AddEntrySheet: View {
     @ObservedObject var store: MyDayStore
     let initialKind: EntryKind
     var entry: Entry?
+    /// The day chosen in the calendar, for a new event.
+    var day: Date?
     @Environment(\.dismiss) private var dismiss
     @State private var kind: EntryKind = .event
     @State private var title = ""
@@ -312,7 +314,8 @@ struct AddEntrySheet: View {
                 kind = initialKind
                 title = entry?.title ?? ""
                 details = entry?.details ?? ""
-                date = entry?.date ?? .now
+                let time = Calendar.current.dateComponents([.hour, .minute], from: .now)
+                date = entry?.date ?? day.flatMap { Calendar.current.date(bySettingHour: time.hour ?? 9, minute: time.minute ?? 0, second: 0, of: $0) } ?? .now
                 hasDate = entry == nil || entry?.date != nil // Only dated events can be in the calendar.
             }
         }
