@@ -32,7 +32,7 @@ struct StrengthView: View {
         List {
             if let report = store.strength {
                 if report.profile == nil {
-                    Section { Button("Add your bodyweight") { editing = true } } footer: { Text("Ranks the lifts you have already logged.") }
+                    Section { Button("Add your bodyweight") { editing = true } } footer: { Text("Needed to rank your lifts.") }
                 }
                 Section {
                     HStack(spacing: 12) {
@@ -53,6 +53,11 @@ struct StrengthView: View {
                         }
                     }
                 }
+                Section {
+                    NavigationLink { MaxesView(store: store) } label: {
+                        LabeledContent("Your maxes", value: "\(report.maxes.filter { $0.source != nil }.count)")
+                    }
+                } footer: { Text("Set what you can lift now. A later workout that beats it becomes your new max.") }
                 if let id = selected, let muscle = report.muscles.first(where: { $0.id == id }) {
                     Section { row(muscle); detail(muscle) }
                 }
@@ -61,7 +66,7 @@ struct StrengthView: View {
                         Button { pick(muscle.id) } label: { row(muscle) }.buttonStyle(.plain)
                     }
                 } header: { Text(report.overall.map { "Overall: \($0)" } ?? "Muscles") } footer: {
-                    Text("Based on your best estimated one-rep max for your bodyweight, using approximate standards. Enter dumbbell weights per dumbbell."
+                    Text("Based on your maxes for your bodyweight, using approximate standards. Enter dumbbell weights per dumbbell."
                          + (report.uncounted.isEmpty ? "" : " Not counted: \(report.uncounted.joined(separator: ", "))."))
                 }
             } else if store.isRefreshing {
@@ -109,7 +114,7 @@ struct StrengthView: View {
             LabeledContent("Best", value: best)
             LabeledContent("Next", value: muscle.next ?? "Top rank reached")
         } else {
-            Text("Log a lift that works this muscle to rank it.").foregroundStyle(.secondary)
+            Text("Set a max or log a lift that works this muscle to rank it.").foregroundStyle(.secondary)
         }
     }
 }

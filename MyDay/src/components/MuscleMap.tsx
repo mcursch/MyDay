@@ -1,10 +1,12 @@
 import { FormEvent, useEffect, useState } from "react";
 import { send } from "../api";
 import { body, views } from "../figure";
+import Maxes from "./Maxes";
 
 type Muscle = { id: string; title: string; level: number | null; rank: string | null; progress: number; best: string | null; best_at: string | null; next: string | null };
 type Profile = { bodyweight: number; unit: "lb" | "kg"; standard: "men" | "women" };
-type Report = { profile: Profile | null; ranks: string[]; overall: string | null; muscles: Muscle[]; uncounted: string[] };
+export type LiftMax = { id: string; title: string; group: string; bodyweight: boolean; weight: number | null; reps: number | null; unit: "lb" | "kg" | null; one_rep_max: number | null; source: "set" | "log" | null; at: string | null };
+export type Report = { maxes: LiftMax[]; profile: Profile | null; ranks: string[]; overall: string | null; muscles: Muscle[]; uncounted: string[] };
 
 // One hue from the color scheme, brighter as you get stronger. Unranked muscles are outlined, not filled.
 const isRanked = (level: number | null | undefined): level is number => typeof level === "number";
@@ -65,12 +67,13 @@ function MuscleMap({ changed, refreshKey }: { changed: unknown; refreshKey: numb
                 <Swatch level={m.level} /><span>{m.title}</span><b>{m.rank ?? "—"}</b>
                 <span className="track"><span style={{ width: `${m.progress * 100}%` }} /></span>
               </button>
-              {selected === m.id && <p>{m.best ? <>Best: {m.best}{m.best_at && ` (${new Date(m.best_at).toLocaleDateString()})`}<br />{m.next ? `Next: ${m.next}` : "Top rank reached"}</> : "Log a lift that works this muscle to rank it."}</p>}
+              {selected === m.id && <p>{m.best ? <>Best: {m.best}{m.best_at && ` (${new Date(m.best_at).toLocaleDateString()})`}<br />{m.next ? `Next: ${m.next}` : "Top rank reached"}</> : "Set a max or log a lift that works this muscle to rank it."}</p>}
             </li>
           ))}
         </ul>
       </div>
-      <p className="note">Based on your best estimated one-rep max for your bodyweight, using approximate standards. Enter dumbbell weights per dumbbell.{report.uncounted.length > 0 && ` Not counted: ${report.uncounted.join(", ")}.`}</p>
+      <Maxes maxes={report.maxes} unit={report.profile?.unit ?? "lb"} onSaved={setReport} />
+      <p className="note">Based on your maxes for your bodyweight, using approximate standards. Enter dumbbell weights per dumbbell.{report.uncounted.length > 0 && ` Not counted: ${report.uncounted.join(", ")}.`}</p>
     </section>
   );
 }
@@ -94,7 +97,7 @@ function ProfileForm({ profile, onCancel, onSaved }: { profile: Profile | null; 
 
   return (
     <form onSubmit={save} className="add-form profile-form">
-      {!profile && <p className="wide">Add your bodyweight to rank the lifts you have already logged.</p>}
+      {!profile && <p className="wide">Add your bodyweight to rank your lifts.</p>}
       {error && <div className="error wide" role="alert">{error}</div>}
       <label>Bodyweight<input type="number" step="any" min={20} max={1000} value={weight} onChange={e => setWeight(e.target.value)} required /></label>
       <label>Unit<select value={unit} onChange={e => setUnit(e.target.value as Profile["unit"])}><option>lb</option><option>kg</option></select></label>

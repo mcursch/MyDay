@@ -168,6 +168,13 @@ class StrengthProfile(BaseModel):
         return self.bodyweight * (strength.LB if self.unit == "lb" else 1)
 
 
+class LiftMax(BaseModel):
+    """One rep at `weight`, or for bodyweight lifts the best `reps` with any added weight."""
+    weight: float | None = Field(default=None, gt=0, le=5000)
+    reps: int = Field(default=1, ge=1, le=1000)
+    unit: Literal["lb", "kg"]
+
+
 class Login(BaseModel):
     username: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=1, max_length=200)
@@ -444,11 +451,26 @@ def create_app(
     @app.get("/api/v1/strength")
     def get_strength(user: User):
         standard, weights = store.strength_profile(user)
-        return strength.report(store.list("workout", -1, 0, user), weights, standard, datetime.now(timezone.utc).date().isoformat())
+        return strength.report(store.list("workout", -1, 0, user), weights, standard, datetime.now(timezone.utc).date().isoformat(), store.list_maxes(user))
 
     @app.put("/api/v1/strength/profile")
     def put_strength_profile(profile: StrengthProfile, user: User):
         store.save_strength_profile(profile.standard, profile.kg, profile.unit, datetime.now(timezone.utc).date().isoformat(), user)
+        return get_strength(user)
+
+    @app.put("/api/v1/strength/maxes/{lift}")
+    def put_max(lift: str, entered: LiftMax, user: User):
+        if lift not in strength.LIFTS:
+            raise HTTPException(404, "Exercise not found")
+        if not strength.LIFTS[lift].body and entered.weight is None:
+            raise HTTPException(422, "Enter a weight")
+        store.save_max(lift, entered.weight, entered.reps, entered.unit, user)
+        return get_strength(user)
+
+    @app.delete("/api/v1/strength/maxes/{lift}")
+    def delete_max(lift: str, user: User):
+        """Go back to the best logged lift."""
+        store.delete_max(lift, user)
         return get_strength(user)
 
     @app.get("/api/v1/finance")

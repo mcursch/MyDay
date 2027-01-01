@@ -27,7 +27,7 @@ Open `http://localhost:8000` and create your account, using the write token as t
 
 ## Muscle ranks
 
-`GET /api/v1/strength` ranks 13 muscle groups from Newbie to World class using the best estimated one-rep max on record, adjusted for bodyweight. `PUT /api/v1/strength/profile` sets `bodyweight`, `unit` and `standard` (`men` or `women`). The standards and the exercise-to-muscle table are approximations kept in `api/myday/strength.py`; custom exercises are not counted. Ranks and bodyweight are not available to Claude's connector.
+`GET /api/v1/strength` ranks 13 muscle groups from Newbie to World class using a current max per exercise, adjusted for bodyweight. `PUT /api/v1/strength/maxes/{exercise}` sets a max; it stands until a workout logged later beats it, and `DELETE` returns to the best logged lift. `PUT /api/v1/strength/profile` sets `bodyweight`, `unit` and `standard` (`men` or `women`). The standards and the exercise-to-muscle table are approximations kept in `api/myday/strength.py`; custom exercises are not counted. Ranks and bodyweight are not available to Claude's connector.
 
 ## Accounts
 

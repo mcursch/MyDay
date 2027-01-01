@@ -174,6 +174,16 @@ final class MyDayStore: ObservableObject {
         if let latest = try? await client().strength() { strength = latest }
     }
 
+    /// Returns an error message, or nil when saved. A nil `reps` goes back to the best logged lift.
+    func setMax(_ lift: String, weight: Double?, reps: Int?, unit: String) async -> String? {
+        do {
+            strength = try await client().setMax(lift, weight: weight, reps: reps, unit: unit)
+            return nil
+        } catch {
+            return "Not saved. Check the numbers and your connection. \(error.localizedDescription)"
+        }
+    }
+
     /// Returns an error message, or nil when saved.
     func saveStrengthProfile(_ profile: StrengthProfile) async -> String? {
         do {

@@ -58,6 +58,10 @@ class Store:
             db.execute("""CREATE TABLE IF NOT EXISTS bodyweights (
                 user_id TEXT NOT NULL, day TEXT NOT NULL, kg REAL NOT NULL, unit TEXT NOT NULL, PRIMARY KEY (user_id, day)
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS lift_maxes (
+                user_id TEXT NOT NULL, lift TEXT NOT NULL, weight REAL, reps INTEGER NOT NULL, unit TEXT NOT NULL,
+                set_at TEXT NOT NULL, PRIMARY KEY (user_id, lift)
+            )""")
             db.execute("""CREATE TABLE IF NOT EXISTS connections (
                 user_id TEXT NOT NULL, provider TEXT NOT NULL, secret TEXT NOT NULL,
                 last_sync TEXT, error TEXT, PRIMARY KEY (user_id, provider)
@@ -125,6 +129,18 @@ class Store:
             latest = db.execute("SELECT kg, unit FROM bodyweights WHERE user_id = ? ORDER BY day DESC LIMIT 1", (user_id,)).fetchone()
             if not latest or abs(latest["kg"] - kg) > 0.001 or latest["unit"] != unit:
                 db.execute("INSERT OR REPLACE INTO bodyweights VALUES (?,?,?,?)", (user_id, day, kg, unit))
+
+    def list_maxes(self, user_id=OWNER):
+        with self.connect() as db:
+            return [dict(row) for row in db.execute("SELECT lift, weight, reps, unit, set_at FROM lift_maxes WHERE user_id = ?", (user_id,))]
+
+    def save_max(self, lift, weight, reps, unit, user_id=OWNER):
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO lift_maxes VALUES (?,?,?,?,?,?)", (user_id, lift, weight, reps, unit, utc_now()))
+
+    def delete_max(self, lift, user_id=OWNER):
+        with self.connect() as db:
+            db.execute("DELETE FROM lift_maxes WHERE user_id = ? AND lift = ?", (user_id, lift))
 
     def list_expenses(self, limit=100, offset=0, user_id=OWNER):
         with self.connect() as db:

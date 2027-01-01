@@ -22,17 +22,50 @@ public struct MuscleRank: Decodable, Sendable, Equatable, Identifiable {
     public let next: String?
 }
 
+public struct LiftMax: Decodable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let title: String
+    public let group: String
+    /// Measured in reps, with any added weight, instead of a one-rep weight.
+    public let bodyweight: Bool
+    public let weight: Double?
+    public let reps: Int?
+    public let unit: String?
+    public let oneRepMax: Double?
+    public let source: String?
+    public let at: String?
+
+    private enum CodingKeys: String, CodingKey { case id, title, group, bodyweight, weight, reps, unit, oneRepMax = "one_rep_max", source, at }
+
+    /// "225 lb", "about 216 lb (185 × 5)" or "10 reps with 25 lb added"; nil when there is no max yet.
+    public var summary: String? {
+        guard let reps, let unit else { return nil }
+        if bodyweight { return "\(reps) rep\(reps == 1 ? "" : "s")" + (weight.map { " with \(Exercise.number($0)) \(unit) added" } ?? "") }
+        guard let oneRepMax, let weight else { return nil }
+        return reps == 1 ? "\(Exercise.number(oneRepMax)) \(unit)" : "about \(Exercise.number(oneRepMax)) \(unit) (\(Exercise.number(weight)) × \(reps))"
+    }
+}
+
 public struct StrengthReport: Decodable, Sendable, Equatable {
     public let profile: StrengthProfile?
     public let ranks: [String]
     public let overall: String?
     public let muscles: [MuscleRank]
     public let uncounted: [String]
+    public let maxes: [LiftMax]
 }
 
 extension MyDayClient {
     public func strength() async throws -> StrengthReport {
         try JSONDecoder().decode(StrengthReport.self, from: await send(path: "api/v1/strength"))
+    }
+
+    /// A nil `reps` removes the entered max, going back to the best logged lift.
+    public func setMax(_ lift: String, weight: Double?, reps: Int?, unit: String) async throws -> StrengthReport {
+        struct Body: Encodable { let weight: Double?; let reps: Int; let unit: String }
+        let body = try reps.map { try JSONEncoder().encode(Body(weight: weight, reps: $0, unit: unit)) }
+        let data = try await send(path: "api/v1/strength/maxes/\(lift)", method: body == nil ? "DELETE" : "PUT", body: body)
+        return try JSONDecoder().decode(StrengthReport.self, from: data)
     }
 
     public func saveStrengthProfile(_ profile: StrengthProfile) async throws -> StrengthReport {

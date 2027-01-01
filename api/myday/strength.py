@@ -2,12 +2,13 @@
 
 Every lift becomes an estimated one-rep max, adjusted for bodyweight and compared with a
 reference lift. The standards are MyDay's own rounded guideposts, not an official table.
-Nothing is stored: ranks always come from the best lift on record, so they never fall after
-a light session, and correcting a mistyped workout corrects the rank.
+A max entered by hand counts until a later workout beats it. Progress from workouts is worked
+out each time rather than stored, so correcting a mistyped workout corrects the rank.
 """
 from __future__ import annotations
 
 import math
+from datetime import datetime
 from typing import NamedTuple
 
 RANKS = ["Newbie", "Novice", "Intermediate", "Advanced", "Elite", "World class"]
@@ -93,12 +94,13 @@ ALIASES = {"bench": "bench press", "squat": "back squat", "barbell squat": "back
            "pushup": "push-up", "push up": "push-up", "dips": "dip", "bent over row": "barbell row"}
 
 
-def find_lift(name: str) -> Lift | None:
+def find_lift(name: str) -> str | None:
+    """The key in LIFTS for a logged exercise name."""
     key = " ".join(name.lower().split())
     for candidate in (key, key.removesuffix("s")):
         candidate = ALIASES.get(candidate, candidate)
         if candidate in LIFTS:
-            return LIFTS[candidate]
+            return candidate
     return None
 
 
@@ -124,57 +126,111 @@ def describe(name: str, unit: str, reps: int, weight: float, body: float) -> str
     return f"{name}: {amount} × {reps} rep{'s' if reps > 1 else ''}"
 
 
-def report(workouts: list[dict], weights: list[dict], standard: str | None, today: str) -> dict:
-    """`weights` are weigh-ins, oldest first. Each lift uses the bodyweight from its own time."""
-    best: dict[str, tuple] = {}
+class Max(NamedTuple):
+    """The current max for one lift: what was lifted, and the estimated one-rep load in kg."""
+    load: float
+    weight: float
+    reps: int
+    unit: str
+    name: str
+    at: str
+    source: str     # "set" by hand, or from a "log"
+    body: float     # bodyweight at the time
+
+
+def measure(lift: Lift, name: str, weight: float | None, reps: int, unit: str, at: str, source: str, body: float) -> Max | None:
+    weight = weight or 0
+    moved = weight * (LB if unit == "lb" else 1) + lift.body * body
+    if not moved or (not lift.body and not weight):
+        return None
+    return Max(one_rep_max(moved, reps, 30 if lift.body else 12), weight, reps, unit, name, at, source, body)
+
+
+def current_maxes(workouts: list[dict], entered: list[dict], weights: list[dict], today: str) -> tuple[dict[str, Max], list[str]]:
+    """A max entered by hand stands until a workout logged after it beats it. Without one, the best log counts."""
+    def body_on(day: str) -> float:
+        # Without a weigh-in, any fixed bodyweight still orders pull-ups and dips correctly.
+        return next((w["kg"] for w in reversed(weights) if w["day"] <= day), weights[0]["kg"] if weights else 75)
+
+    current: dict[str, Max] = {}
+    entered_at: dict[str, datetime] = {}
+    for row in entered:
+        if row["lift"] in LIFTS:
+            found = measure(LIFTS[row["lift"]], title(row["lift"]), row["weight"], row["reps"], row["unit"], row["set_at"], "set", body_on(row["set_at"][:10]))
+            if found:
+                current[row["lift"]] = found
+                entered_at[row["lift"]] = datetime.fromisoformat(row["set_at"])
     uncounted: dict[str, None] = {}
+    for workout in workouts:
+        moment = workout["starts_at"] or workout["created_at"]
+        if moment[:10] > today:
+            continue  # Planned, not lifted yet.
+        for exercise in workout["exercises"]:
+            if exercise["type"] != "strength":
+                continue
+            key = find_lift(exercise["name"])
+            if key is None:
+                uncounted.setdefault(exercise["name"])
+                continue
+            if key in entered_at and max(datetime.fromisoformat(moment), datetime.fromisoformat(workout["created_at"])) <= entered_at[key]:
+                continue
+            for s in exercise["sets"]:
+                found = measure(LIFTS[key], exercise["name"], s["weight"], s["reps"], exercise["unit"], moment, "log", body_on(moment[:10]))
+                # The small margin stops rounding between lb and kg from counting as progress.
+                if found and (key not in current or found.load > current[key].load + 0.01):
+                    current[key] = found
+    return current, list(uncounted)
+
+
+def title(key: str) -> str:
+    return key[0].upper() + key[1:]
+
+
+def report(workouts: list[dict], weights: list[dict], standard: str | None, today: str, entered: list[dict] = ()) -> dict:
+    """`weights` are weigh-ins, oldest first. Each max is judged by the bodyweight from its own time."""
+    current, uncounted = current_maxes(workouts, entered, weights, today)
+    best: dict[str, tuple[float, Lift, float, Max]] = {}
     if weights and standard:
         reference = REFERENCE_KG[standard]
         # Lighter people lift more per kilogram, so scale by bodyweight^(2/3).
         scale = lambda kg: kg ** (2 / 3) * reference ** (1 / 3)
-        for workout in workouts:
-            moment = workout["starts_at"] or workout["created_at"]
-            day = moment[:10]
-            if day > today:
-                continue  # Planned, not lifted yet.
-            kg = next((w["kg"] for w in reversed(weights) if w["day"] <= day), weights[0]["kg"])
-            for exercise in workout["exercises"]:
-                if exercise["type"] != "strength":
-                    continue
-                lift = find_lift(exercise["name"])
-                if lift is None:
-                    uncounted.setdefault(exercise["name"])
-                    continue
-                for s in exercise["sets"]:
-                    weight = s["weight"] or 0
-                    load = weight * (LB if exercise["unit"] == "lb" else 1) + lift.body * kg
-                    if not load:
-                        continue
-                    ratio = one_rep_max(load, s["reps"], 30 if lift.body else 12) / lift.share / scale(kg)
-                    for muscles, credit in ((lift.main, 1), (lift.helpers, SECONDARY)):
-                        for muscle in muscles.split():
-                            level = level_of(ratio * credit, STANDARDS[standard][lift.base])
-                            if muscle not in best or level > best[muscle][0]:
-                                best[muscle] = (level, lift, credit, exercise, s, moment)
+        for key, top in current.items():
+            lift = LIFTS[key]
+            for muscles, credit in ((lift.main, 1), (lift.helpers, SECONDARY)):
+                level = level_of(top.load / lift.share / scale(top.body) * credit, STANDARDS[standard][lift.base])
+                for muscle in muscles.split():
+                    if muscle not in best or level > best[muscle][0]:
+                        best[muscle] = (level, lift, credit, top)
 
-    def row(muscle: str, title: str) -> dict:
+    def row(muscle: str, name: str) -> dict:
         if muscle not in best:
-            return {"id": muscle, "title": title, "level": None, "rank": None, "progress": 0, "best": None, "best_at": None, "next": None}
-        score, lift, credit, exercise, s, moment = best[muscle]
+            return {"id": muscle, "title": name, "level": None, "rank": None, "progress": 0, "best": None, "best_at": None, "next": None}
+        score, lift, credit, top = best[muscle]
         level = int(score)
         following = None
         if level + 1 < len(RANKS):
             following = RANKS[level + 1]
             if not lift.body:
                 kg = STANDARDS[standard][lift.base][level] * lift.share / credit * scale(weights[-1]["kg"])
-                following += f" at about {math.ceil(kg / (LB if exercise['unit'] == 'lb' else 1))} {exercise['unit']} for one rep"
-        return {"id": muscle, "title": title, "level": level, "rank": RANKS[level], "progress": round(score - level, 3) if following else 1,
-                "best": describe(exercise["name"], exercise["unit"], s["reps"], s["weight"] or 0, lift.body), "best_at": moment, "next": following}
+                following += f" at about {math.ceil(kg / (LB if top.unit == 'lb' else 1))} {top.unit} for one rep"
+        return {"id": muscle, "title": name, "level": level, "rank": RANKS[level], "progress": round(score - level, 3) if following else 1,
+                "best": describe(top.name, top.unit, top.reps, top.weight, lift.body), "best_at": top.at, "next": following}
+
+    def max_row(key: str, lift: Lift) -> dict:
+        top = current.get(key)
+        empty = {"id": key, "title": title(key), "group": MUSCLES[lift.main.split()[0]], "bodyweight": bool(lift.body),
+                 "weight": None, "reps": None, "unit": None, "one_rep_max": None, "source": None, "at": None}
+        if top is None:
+            return empty
+        estimate = None if lift.body else round(top.load / (LB if top.unit == "lb" else 1))
+        return {**empty, "weight": top.weight or None, "reps": top.reps, "unit": top.unit, "one_rep_max": top.weight if top.reps == 1 and not lift.body else estimate,
+                "source": top.source, "at": top.at}
 
     overall = int(sum(b[0] for b in best.values()) / len(best)) if best else None
     latest = weights[-1] if weights else None
     return {
         "profile": {"bodyweight": round(latest["kg"] / (LB if latest["unit"] == "lb" else 1), 1), "unit": latest["unit"], "standard": standard} if latest and standard else None,
         "ranks": RANKS, "overall": None if overall is None else RANKS[overall],
-        "muscles": [row(*item) for item in MUSCLES.items()], "uncounted": list(uncounted),
+        "muscles": [row(*item) for item in MUSCLES.items()], "uncounted": uncounted,
+        "maxes": [max_row(*item) for item in LIFTS.items()],
     }
