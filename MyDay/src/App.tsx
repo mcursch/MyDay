@@ -148,6 +148,28 @@ function App() {
     }
   }
 
+  const entryRow = (e: Entry) => (
+    <div className="entry" key={e.id}>
+      <strong>{e.title}</strong>{e.starts_at && <time dateTime={e.starts_at}>{new Date(e.starts_at).toLocaleString()}</time>}
+      {e.details && <p>{e.details}</p>}{e.completed && <span className="done">Completed</span>}
+      {e.exercises && e.exercises.length > 0 && <ul className="sets">{e.exercises.map((x, n) => <li key={n}><b>{x.name}</b> {summary(x)}</li>)}</ul>}
+      <div className="entry-actions"><button className="plain-button" aria-label={`Edit ${e.title}`} onClick={() => editEntry(e)}>Edit</button><button className="plain-button" aria-label={`Delete ${e.title}`} onClick={() => void removeEntry(e)}>Delete</button></div>
+    </div>
+  );
+
+  /** Calendar and MyDay events share one list: upcoming soonest first, then undated, then past. */
+  function rowsFor(entryKind: Kind) {
+    const own = entries.filter(e => e.kind === entryKind).map(e => ({ at: e.starts_at, node: entryRow(e) }));
+    const imported = importsFor(entryKind, imports).map(i => ({ at: i.starts_at ?? `${i.day}T00:00:00`, node: <ImportedRow item={i} key={`${i.source}|${i.external_id}`} /> }));
+    if (entryKind !== "event") return [...imported, ...own].map(r => r.node);
+    const midnight = new Date().setHours(0, 0, 0, 0);
+    const time = (r: { at: string | null }) => r.at ? new Date(r.at).getTime() : null;
+    const all = [...own, ...imported].sort((a, b) => (time(a) ?? 0) - (time(b) ?? 0));
+    const upcoming = all.filter(r => (time(r) ?? -1) >= midnight), undated = all.filter(r => time(r) === null);
+    const past = all.filter(r => { const t = time(r); return t !== null && t < midnight; }).reverse();
+    return [...upcoming, ...undated, ...past].map(r => r.node);
+  }
+
   const today = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(new Date());
   return (
     <main className="shell">
@@ -169,14 +191,9 @@ function App() {
                 <div className="card-head"><span className="icon" aria-hidden="true">{icon}</span><h2>{label}</h2><span className="count">{entries.filter(e => e.kind === entryKind).length + importsFor(entryKind, imports).length}</span>{entryKind === "workout" && <button className="plain-button push" onClick={() => setLogging("new")}>Log workout</button>}</div>
                 <div className="card-body">
                   {entryKind === "workout" && <HealthLine items={imports} />}
-                  {importsFor(entryKind, imports).map(i => <ImportedRow item={i} key={`${i.source}|${i.external_id}`} />)}
-                  {entries.filter(e => e.kind === entryKind).length === 0 ? importsFor(entryKind, imports).length > 0 ? null : <p className="empty">Nothing here yet. {entryKind === "workout" ? "Log your first workout." : `Add your first ${entryKind} below.`}</p> :
-                    entries.filter(e => e.kind === entryKind).map(e => <div className="entry" key={e.id}>
-                      <strong>{e.title}</strong>{e.starts_at && <time dateTime={e.starts_at}>{new Date(e.starts_at).toLocaleString()}</time>}
-                      {e.details && <p>{e.details}</p>}{e.completed && <span className="done">Completed</span>}
-                      {e.exercises && e.exercises.length > 0 && <ul className="sets">{e.exercises.map((x, n) => <li key={n}><b>{x.name}</b> {summary(x)}</li>)}</ul>}
-                      <div className="entry-actions"><button className="plain-button" aria-label={`Edit ${e.title}`} onClick={() => editEntry(e)}>Edit</button><button className="plain-button" aria-label={`Delete ${e.title}`} onClick={() => void removeEntry(e)}>Delete</button></div>
-                    </div>)}
+                  {importsFor(entryKind, imports).length + entries.filter(e => e.kind === entryKind).length === 0
+                    && <p className="empty">Nothing here yet. {entryKind === "workout" ? "Log your first workout." : `Add your first ${entryKind} below.`}</p>}
+                  {rowsFor(entryKind)}
                 </div>
               </article>
             ))}

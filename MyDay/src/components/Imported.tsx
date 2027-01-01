@@ -12,7 +12,7 @@ export const dayOffset = (offset: number) => {
 };
 
 export async function loadImports(): Promise<ImportedItem[]> {
-  const response = await send(`/api/v1/imports?first_day=${dayOffset(-30)}&last_day=${dayOffset(30)}`);
+  const response = await send(`/api/v1/imports?first_day=${dayOffset(-30)}&last_day=${dayOffset(365)}`);
   if (!response.ok) throw new Error("Could not load connected apps");
   return await response.json() as ImportedItem[];
 }

@@ -27,7 +27,7 @@ private struct RootView: View {
                 TabView {
                     NavigationStack { TodayView(store: store) }
                         .tabItem { Label("Today", systemImage: "sun.max") }
-                    NavigationStack { EntryListView(store: store, kind: .event) }
+                    NavigationStack { EventsView(store: store) }
                         .tabItem { Label("Events", systemImage: "calendar") }
                     NavigationStack { EntryListView(store: store, kind: .workout) }
                         .tabItem { Label("Workouts", systemImage: "figure.run") }
@@ -113,18 +113,25 @@ private struct TodayView: View {
                         .font(.footnote).foregroundStyle(.orange)
                 }
                 if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
-                let imported = store.imports.filter { $0.day == Expense.day(from: .now) && $0.kind != "health" }
+                let imported = store.imports.filter { $0.day == Expense.day(from: .now) && $0.kind == "workout" }
+                let events = store.events.filter(\.isToday)
                 if !imported.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("From your apps").font(.headline)
                         ForEach(imported) { ImportedRow(item: $0) }
                     }
                 }
-                if today.isEmpty && imported.isEmpty {
+                if today.isEmpty && imported.isEmpty && events.isEmpty {
                     ContentUnavailableView("A fresh start", systemImage: "sparkles",
                                            description: Text("Add an event, workout, or journal entry."))
                 } else {
-                    ForEach(EntryKind.allCases) { kind in
+                    if !events.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Events").font(.headline)
+                            ForEach(events) { EventRow(store: store, item: $0) }
+                        }
+                    }
+                    ForEach([EntryKind.workout, .journal]) { kind in
                         let items = today.filter { $0.kind == kind }
                         if !items.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
@@ -168,13 +175,8 @@ private struct EntryListView: View {
     let kind: EntryKind
     @State private var showingAdd = false
 
-    /// Upcoming calendar events soonest first; past workouts newest first.
-    private var importedItems: [ImportedItem] {
-        let matching = store.imports.filter { $0.kind == kind.rawValue }
-        guard kind == .event else { return matching.reversed() }
-        let today = Expense.day(from: .now)
-        return matching.filter { $0.day >= today }
-    }
+    /// Newest first.
+    private var importedItems: [ImportedItem] { store.imports.filter { $0.kind == kind.rawValue }.reversed() }
 
     var body: some View {
         List {
@@ -185,7 +187,6 @@ private struct EntryListView: View {
             if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
             let items = store.entries.filter { $0.kind == kind }
             let imported = importedItems
-            if kind == .event { CalendarStatus(store: store) }
             if kind == .workout, let report = store.strength {
                 Section { NavigationLink { StrengthView(store: store) } label: { StrengthRow(report: report) } }
             }
@@ -193,11 +194,7 @@ private struct EntryListView: View {
                 Section("Health · \(health.day)") { HealthSummary(item: health) }
             }
             if !imported.isEmpty {
-                Section(kind == .event ? "Calendar" : "From Apple Health") {
-                    ForEach(imported) { item in
-                        if kind == .event { CalendarRow(store: store, item: item) } else { ImportedRow(item: item) }
-                    }
-                }
+                Section("From your apps") { ForEach(imported) { ImportedRow(item: $0) } }
             }
             if items.isEmpty && !imported.isEmpty {
                 EmptyView()
@@ -266,7 +263,7 @@ private struct EntryCard: View {
     }
 }
 
-private struct AddEntrySheet: View {
+struct AddEntrySheet: View {
     @ObservedObject var store: MyDayStore
     let initialKind: EntryKind
     var entry: Entry?

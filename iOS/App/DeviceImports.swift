@@ -32,6 +32,7 @@ enum DeviceImportError: LocalizedError {
 enum CalendarImporter {
     static func requestAccess() async throws {
         guard try await CalendarSync.shared.store.requestFullAccessToEvents() else { throw DeviceImportError.calendarDenied }
+        CalendarSync.shared.store.reset() // A store opened before access was granted can keep looking empty.
     }
 
     static func items(in window: ImportWindow, server: URL) throws -> [ImportedItem] {
@@ -40,7 +41,14 @@ enum CalendarImporter {
         let calendars = store.calendars(for: .event).filter { $0.type != .birthday }
         guard !calendars.isEmpty else { return [] }
         let predicate = store.predicateForEvents(withStart: window.first, end: window.end, calendars: calendars)
-        return store.events(matching: predicate).filter { $0.status != .canceled && !CalendarSync.shared.isLinked($0, server: server) }.map { event in
+        // Show every occurrence in the next month; after that, one per repeating event is enough.
+        let soon = Calendar.current.date(byAdding: .day, value: 31, to: .now)!
+        var series: Set<String> = []
+        let events = store.events(matching: predicate).sorted { $0.startDate < $1.startDate }.filter { event in
+            guard event.status != .canceled, !CalendarSync.shared.isLinked(event, server: server) else { return false }
+            return series.insert(event.calendarItemIdentifier).inserted || event.startDate < soon
+        }
+        return events.prefix(5000).map { event in
             // Occurrences of a repeating event share an identifier, so the start time is part of the key.
             let key = "\(event.calendarItemIdentifier)|\(Int(event.startDate.timeIntervalSince1970))"
             let detail = [event.calendar.title, event.location ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")

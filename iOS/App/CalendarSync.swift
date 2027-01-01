@@ -14,6 +14,7 @@ final class CalendarSync {
     private struct Link: Codable {
         var fields: CalendarFields
         var eventId: String
+        var calendarId: String?
     }
 
     private static let linksKey = "calendarLinks"
@@ -32,6 +33,10 @@ final class CalendarSync {
         func day(_ offset: Int) -> Date { Calendar.current.date(byAdding: .day, value: offset, to: today)! }
 
         var (events, repeating) = try linkedEvents(from: day(-365), to: day(900), server: server)
+        // When the calendar itself is gone, its events were lost rather than deleted: add them again.
+        for (id, link) in links where events[id] == nil && !repeating.contains(id) {
+            if let calendar = link.calendarId, store.calendar(withIdentifier: calendar) == nil { links[id] = nil }
+        }
         // A linked event made to repeat in the calendar has no equivalent in MyDay, so leave both sides alone.
         let dated = entries.filter { $0.kind == .event && $0.date != nil && !repeating.contains($0.id) }
         let byId = Dictionary(dated.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -66,14 +71,14 @@ final class CalendarSync {
                 let fields = Self.fields(event)
                 let draft = EntryDraft(kind: .event, title: fields.title, details: fields.details, date: fields.startDate)
                 do { _ = try await client.create(draft, replacing: id) } catch MyDayError.server(404) { continue }
-                links[id] = Link(fields: fields, eventId: event.calendarItemIdentifier)
+                links[id] = Self.linked(event)
                 changedMyDay = true
             case .deleteEntry(let id):
                 do { try await client.delete(id: id) } catch MyDayError.server(404) {}
                 links[id] = nil
                 changedMyDay = true
             case .remember(let id):
-                if let event = events[id] { links[id] = Link(fields: Self.fields(event), eventId: event.calendarItemIdentifier) }
+                if let event = events[id] { links[id] = Self.linked(event) }
             case .forget(let id): links[id] = nil
             }
         }
@@ -146,15 +151,13 @@ final class CalendarSync {
             }
         }
         try store.save(event, span: .thisEvent)
-        links[id] = Link(fields: Self.fields(event), eventId: event.calendarItemIdentifier)
+        links[id] = Self.linked(event)
     }
 
     private func myDayCalendar() throws -> EKCalendar {
         if let existing = store.calendars(for: .event).first(where: { $0.title == "MyDay" && $0.allowsContentModifications }) { return existing }
-        let fallback = store.defaultCalendarForNewEvents
-        // Prefer the account already used for new events, then iCloud, then this iPhone. Some accounts refuse new calendars.
-        let sources = [fallback?.source].compactMap { $0 } + store.sources.filter { $0.sourceType == .calDAV && $0.title == "iCloud" }
-            + store.sources.filter { $0.sourceType == .local }
+        // Google and some other accounts accept a new calendar and then drop it, so only iCloud and this iPhone are used.
+        let sources = store.sources.filter { $0.sourceType == .calDAV && $0.title == "iCloud" } + store.sources.filter { $0.sourceType == .local }
         for source in sources {
             let calendar = EKCalendar(for: .event, eventStore: store)
             calendar.title = "MyDay"
@@ -162,8 +165,12 @@ final class CalendarSync {
             calendar.cgColor = UIColor.systemGreen.cgColor
             if (try? store.saveCalendar(calendar, commit: true)) != nil { return calendar }
         }
-        guard let fallback else { throw DeviceImportError.noCalendar }
+        guard let fallback = store.defaultCalendarForNewEvents else { throw DeviceImportError.noCalendar }
         return fallback
+    }
+
+    private static func linked(_ event: EKEvent) -> Link {
+        Link(fields: fields(event), eventId: event.calendarItemIdentifier, calendarId: event.calendar?.calendarIdentifier)
     }
 
     private static func fields(_ entry: Entry) -> CalendarFields { CalendarFields(title: entry.title, details: entry.details, start: entry.date ?? .distantPast) }

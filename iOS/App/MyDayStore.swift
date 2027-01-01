@@ -17,6 +17,7 @@ final class MyDayStore: ObservableObject {
         (UserDefaults.standard.stringArray(forKey: "enabledImports") ?? []).compactMap(ImportSource.init))
     @Published private(set) var changingImports = false
     @Published private(set) var importMessage: String?
+    @Published private(set) var calendarSyncedAt: Date?
     @Published private(set) var finance: FinanceSummary?
     @Published private(set) var strength: StrengthReport?
     @Published private(set) var connections: [Connection] = []
@@ -229,10 +230,13 @@ final class MyDayStore: ObservableObject {
             } catch { importMessage = "Apple Calendar: \(error.localizedDescription)" }
         }
         for source in ImportSource.allCases where enabledImports.contains(source) {
-            do { try await upload(source) } catch { importMessage = "\(source.title): \(error.localizedDescription)" }
+            do {
+                try await upload(source)
+                if source == .appleCalendar, importMessage == nil { calendarSyncedAt = .now }
+            } catch { importMessage = "\(source.title): \(error.localizedDescription)" }
         }
         do {
-            let window = ImportWindow(daysBack: 30, daysAhead: 30)
+            let window = ImportWindow(daysBack: 30, daysAhead: 365)
             imports = try await client().listImports(from: window.first, to: window.last)
             finance = try await client().finance(from: window.first, to: window.last)
         } catch {
@@ -248,7 +252,7 @@ final class MyDayStore: ObservableObject {
             window = ImportWindow(daysBack: 30, daysAhead: 0)
             items = try await HealthImporter.items(in: window)
         case .appleCalendar:
-            window = ImportWindow(daysBack: 7, daysAhead: 30)
+            window = ImportWindow(daysBack: 7, daysAhead: 365)
             items = try CalendarImporter.items(in: window, server: server)
         }
         try await client().replaceImports(source, from: window.first, to: window.last, items: items)
@@ -288,7 +292,10 @@ final class MyDayStore: ObservableObject {
             } else {
                 try await client().deleteImports(source)
                 enabledImports.remove(source)
-                if source == .appleCalendar { CalendarSync.shared.forgetAll() }
+                if source == .appleCalendar {
+                    CalendarSync.shared.forgetAll()
+                    calendarSyncedAt = nil
+                }
             }
             UserDefaults.standard.set(enabledImports.map(\.rawValue), forKey: "enabledImports")
             let remote = enabled && source == .appleCalendar ? try await client().listEntries() : nil
@@ -311,6 +318,7 @@ final class MyDayStore: ObservableObject {
         entries = []
         expenses = []
         imports = []
+        calendarSyncedAt = nil
         finance = nil
         strength = nil
         connections = []
