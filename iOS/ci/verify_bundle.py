@@ -21,13 +21,15 @@ def validate(path: Path) -> None:
         info = plistlib.load(file)
     if info.get("CFBundleIdentifier") != EXPECTED_BUNDLE_ID:
         raise ValueError("Unexpected or missing CFBundleIdentifier")
+    if info.get("ITSAppUsesNonExemptEncryption") is not False:
+        raise ValueError("Missing ITSAppUsesNonExemptEncryption=false declaration")
     orientations = info.get("UISupportedInterfaceOrientations")
     if not isinstance(orientations, list) or PORTRAIT not in orientations:
         raise ValueError("Missing iPhone UISupportedInterfaceOrientations array")
     ipad = info.get("UISupportedInterfaceOrientations~ipad")
     if not isinstance(ipad, list) or not IPAD.issubset(set(ipad)):
         raise ValueError("Missing or incomplete iPad orientation array")
-    print("Archived app bundle ID and orientation arrays verified")
+    print("Archived app bundle ID, encryption declaration, and orientation arrays verified")
 
 
 if __name__ == "__main__":
