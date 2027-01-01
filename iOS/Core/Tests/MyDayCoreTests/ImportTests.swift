@@ -52,6 +52,31 @@ final class SignInTests: XCTestCase {
         }
     }
 
+    private struct SetupStub: HTTPTransport {
+        func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            XCTAssertNil(request.url?.query, "credentials must never be in the URL")
+            let body: String
+            if request.httpMethod == "POST" {
+                XCTAssertEqual(request.url?.path, "/api/v1/auth/setup")
+                XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: request.httpBody!),
+                               ["username": "me", "password": "pw", "setup_code": "code", "client": "ios"])
+                body = #"{"token":"new"}"#
+            } else {
+                XCTAssertEqual(request.url?.path, "/api/v1/auth/session")
+                body = #"{"username":null,"setup_required":true}"#
+            }
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    func testCreateAccount() async throws {
+        let url = URL(string: "https://myday.example")!
+        let needed = try await MyDayClient.needsAccount(baseURL: url, transport: SetupStub())
+        XCTAssertTrue(needed)
+        let token = try await MyDayClient.createAccount(baseURL: url, username: "me", password: "pw", setupCode: "code", transport: SetupStub())
+        XCTAssertEqual(token, "new")
+    }
+
     func testSignIn() async throws {
         let url = URL(string: "https://myday.example")!
         let token = try await MyDayClient.signIn(baseURL: url, username: "me", password: "pw", transport: Stub(status: 200, body: #"{"token":"abc"}"#))

@@ -58,26 +58,29 @@ private struct ConnectView: View {
                 Section {
                     Label("Your day, on every screen", systemImage: "leaf.fill")
                         .font(.title3.bold())
-                    Text("Sign in with the account you created on the MyDay website.")
+                    Text(store.needsAccount ? "Create your account to get started." : "Sign in with your MyDay account.")
                         .foregroundStyle(.secondary)
                 }
-                Section {
-                    TextField("Username", text: $username)
-                        .textContentType(.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    SecureField("Password", text: $password)
-                        .textContentType(.password)
-                    Button("Sign in") {
-                        Task { if await store.signIn(username: username, password: password) { password = "" } }
+                if store.needsAccount { CreateAccountFields(store: store) } else {
+                    Section {
+                        TextField("Username", text: $username)
+                            .textContentType(.username)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        SecureField("Password", text: $password)
+                            .textContentType(.password)
+                        Button("Sign in") {
+                            Task { if await store.signIn(username: username, password: password) { password = "" } else { await store.checkForAccount() } }
+                        }
+                        .disabled(username.isEmpty || password.isEmpty || store.isRefreshing)
                     }
-                    .disabled(username.isEmpty || password.isEmpty || store.isRefreshing)
+                    if let error = store.errorMessage { Section { Text(error).foregroundStyle(.red) } }
                 }
-                if let error = store.errorMessage { Section { Text(error).foregroundStyle(.red) } }
                 Section { Text("Your password is sent over HTTPS and not saved. This iPhone keeps only a session in its Keychain.")
                     .font(.footnote).foregroundStyle(.secondary) }
             }
             .navigationTitle("MyDay")
+            .task { await store.checkForAccount() }
         }
     }
 }
@@ -87,6 +90,7 @@ private struct TodayView: View {
     @State private var showingAdd = false
     @State private var showingSettings = false
     @State private var loggingWorkout = false
+    @State private var creatingAccount = false
 
     private var today: [Entry] {
         store.entries.filter { entry in
@@ -111,6 +115,23 @@ private struct TodayView: View {
                 .padding(20)
                 .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
 
+                if store.needsAccount {
+                    Button { creatingAccount = true } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "person.badge.key.fill").font(.title2)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Create your account").font(.headline)
+                                Text("Protect MyDay with a username and password.").font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                        }
+                        .padding(16)
+                        .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
+                    }
+                    .buttonStyle(.plain)
+                    .sheet(isPresented: $creatingAccount) { CreateAccountSheet(store: store) }
+                }
                 if store.showingCachedData {
                     Label("Showing last synced entries", systemImage: "wifi.slash")
                         .font(.footnote).foregroundStyle(.orange)

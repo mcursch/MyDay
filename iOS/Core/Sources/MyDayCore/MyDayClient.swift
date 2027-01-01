@@ -141,11 +141,28 @@ public struct MyDayClient: Sendable {
     /// Exchanges a username and password for a session token. The password is never stored.
     public static func signIn(baseURL: URL, username: String, password: String,
                               transport: any HTTPTransport = LiveHTTPTransport()) async throws -> String {
+        try await openSession("login", ["username": username, "password": password], baseURL, transport)
+    }
+
+    /// Creates the server's one account. The setup code is its write token.
+    public static func createAccount(baseURL: URL, username: String, password: String, setupCode: String,
+                                     transport: any HTTPTransport = LiveHTTPTransport()) async throws -> String {
+        try await openSession("setup", ["username": username, "password": password, "setup_code": setupCode], baseURL, transport)
+    }
+
+    /// Whether the server still waits for its account to be created.
+    public static func needsAccount(baseURL: URL, transport: any HTTPTransport = LiveHTTPTransport()) async throws -> Bool {
+        struct Reply: Decodable { let setup_required: Bool }
+        let data = try await MyDayClient(baseURL: baseURL, token: "sign-in", transport: transport).send(path: "api/v1/auth/session")
+        return try JSONDecoder().decode(Reply.self, from: data).setup_required
+    }
+
+    private static func openSession(_ endpoint: String, _ fields: [String: String], _ baseURL: URL, _ transport: any HTTPTransport) async throws -> String {
         struct Reply: Decodable { let token: String? }
-        // The sign-in endpoint ignores this placeholder; it only satisfies the client's non-empty rule.
+        // These endpoints ignore this placeholder; it only satisfies the client's non-empty rule.
         let client = try MyDayClient(baseURL: baseURL, token: "sign-in", transport: transport)
-        let body = try JSONEncoder().encode(["username": username, "password": password, "client": "ios"])
-        let data = try await client.send(path: "api/v1/auth/login", method: "POST", body: body)
+        let body = try JSONEncoder().encode(fields.merging(["client": "ios"]) { $1 })
+        let data = try await client.send(path: "api/v1/auth/" + endpoint, method: "POST", body: body)
         guard let token = try JSONDecoder().decode(Reply.self, from: data).token, !token.isEmpty else { throw MyDayError.invalidResponse }
         return token
     }

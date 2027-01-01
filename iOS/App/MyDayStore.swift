@@ -10,6 +10,8 @@ final class MyDayStore: ObservableObject {
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var expenses: [Expense] = []
     @Published private(set) var isConnected: Bool
+    /// The server has no account yet, so this iPhone either has no session or still uses the original token.
+    @Published private(set) var needsAccount = false
     @Published private(set) var isRefreshing = false
     @Published private(set) var showingCachedData = false
     @Published var errorMessage: String?
@@ -55,6 +57,28 @@ final class MyDayStore: ObservableObject {
 
     private func client() throws -> MyDayClient {
         try MyDayClient(baseURL: server, token: token ?? "")
+    }
+
+    func checkForAccount() async {
+        if let needed = try? await MyDayClient.needsAccount(baseURL: server) { needsAccount = needed }
+    }
+
+    /// Returns a problem to show, or nil once the account exists and this iPhone is signed in.
+    /// Without a code, the original token that this iPhone already holds proves ownership.
+    func createAccount(username: String, password: String, setupCode: String?) async -> String? {
+        do {
+            let session = try await MyDayClient.createAccount(baseURL: server, username: username, password: password, setupCode: setupCode ?? token ?? "")
+            needsAccount = false
+            token = session
+            do { try TokenVault.save(session) } catch { return "Your account was created, but this iPhone could not save the session. Sign in with your new username and password." }
+            isConnected = true
+            errorMessage = nil
+            syncSoon()
+            return nil
+        } catch {
+            await checkForAccount()
+            return error.localizedDescription
+        }
     }
 
     func signIn(username: String, password: String) async -> Bool {
@@ -110,13 +134,17 @@ final class MyDayStore: ObservableObject {
     }
 
     private func refreshOnce() async {
+        let used = token
         do {
             let remote = try await client().listEntries()
             receive(remote)
+            await checkForAccount()
             await refreshExpenses()
             await refreshStrength()
             await syncImports(remote)
         } catch MyDayError.unauthorized {
+            // A reply to the original token, from just before the account was created.
+            guard token == used else { return refreshAgain = true }
             // The server ended this session (new password, sign-out, or the move to accounts).
             clearSession()
             errorMessage = MyDayError.unauthorized.localizedDescription

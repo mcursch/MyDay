@@ -48,6 +48,16 @@ def test_setup_takes_over_existing_data_and_retires_shared_tokens(tmp_path):
     assert b"correct horse" not in raw
 
 
+def test_account_can_be_created_on_the_phone(tmp_path):
+    with client(tmp_path) as c:
+        c.post(ENTRIES, headers=WRITE, json={"kind": "journal", "title": "Before accounts"})
+        reply = c.post("/api/v1/auth/setup", headers=WRITE, json={**SETUP, "client": "ios"})
+        assert reply.status_code == 200 and "set-cookie" not in reply.headers
+        phone = {"Authorization": "Bearer " + reply.json()["token"]}
+        assert [e["title"] for e in c.get(ENTRIES, headers=phone).json()] == ["Before accounts"]
+        assert c.get(ENTRIES, headers=WRITE).status_code == 401
+
+
 def test_cookie_requests_need_the_same_site_header(tmp_path):
     with client(tmp_path) as c:
         c.post("/api/v1/auth/setup", headers=WEB, json=SETUP)

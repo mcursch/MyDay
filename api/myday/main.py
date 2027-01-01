@@ -186,6 +186,7 @@ class Setup(BaseModel):
     setup_code: str = Field(max_length=500)
     username: str = Field(min_length=3, max_length=100)
     password: str = Field(min_length=12, max_length=200)
+    client: Literal["web", "ios"] = "web"
 
 
 class PasswordChange(BaseModel):
@@ -353,12 +354,12 @@ def create_app(
             raise HTTPException(422, "Choose a longer username")
         if not store.create_first_user(name, hash_password(body.password)):
             raise HTTPException(409, "An account already exists. Sign in instead.")
-        return signed_in(response, OWNER, "web")
+        return signed_in(response, OWNER, body.client)
 
     @app.post("/api/v1/auth/login")
     def login(body: Login, response: Response):
         if not store.has_users():
-            raise HTTPException(409, "Create your account on the MyDay website first")
+            raise HTTPException(409, "Create your account first")
         try:
             user = auth.login(body.username, body.password)
         except TooManyAttempts:
