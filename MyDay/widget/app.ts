@@ -1,11 +1,14 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 
-type Entry = { id: string; kind: "event" | "workout" | "journal"; title: string; details: string; starts_at: string | null; completed: boolean };
+type Entry = { id: string; kind: "event" | "workout" | "journal"; title: string; details: string; starts_at: string | null; created_at: string; completed: boolean };
 type DayResult = { entries: Entry[] };
 
 const app = new App({ name: "MyDay", version: "1.0.0" });
 const status = document.getElementById("status")!;
-const container = document.getElementById("entries")!;
+const dateLabel = document.getElementById("date")!;
+const clock = document.getElementById("clock")!;
+const zone = document.getElementById("zone")!;
+let entries: Entry[] | null = null;
 const refresh = document.getElementById("refresh") as HTMLButtonElement;
 
 function decode(result: { structuredContent?: unknown; content?: { type: string; text?: string }[] }): DayResult {
@@ -18,45 +21,62 @@ function decode(result: { structuredContent?: unknown; content?: { type: string;
   return parsed as DayResult;
 }
 
+const time = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+function fill(id: string, rows: { title: string; note: string }[], empty: string, limit: number) {
+  const box = document.getElementById(id)!;
+  const message = (text: string) => { const p = document.createElement("p"); p.className = "muted"; p.textContent = text; return p; };
+  if (!rows.length) { box.replaceChildren(message(empty)); return; }
+  const list = document.createElement("ul");
+  for (const { title, note } of rows.slice(0, limit)) {
+    const row = document.createElement("li");
+    const name = document.createElement("strong"); name.textContent = title;
+    const detail = document.createElement("span"); detail.textContent = note;
+    row.append(name, detail);
+    list.append(row);
+  }
+  box.replaceChildren(list, ...(rows.length > limit ? [message(`+${rows.length - limit} more`)] : []));
+}
+
+/** Today: what is on or logged today. Events: what comes after today. */
+function draw() {
+  if (!entries) return;
+  const now = new Date();
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const dated = entries
+    // An event without a date is not on any day; a workout or note without one happened when it was added.
+    .flatMap(e => e.starts_at || e.kind !== "event" ? [{ ...e, at: new Date(e.starts_at ?? e.created_at) }] : [])
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  const kinds = { event: "", workout: "Workout · ", journal: "Journal · " };
+  fill("today-items", dated.filter(e => e.at.toDateString() === now.toDateString()).map(e => ({ title: e.title, note: kinds[e.kind] + time(e.at) + (e.completed ? " · Done" : "") })), "Nothing today yet", 2);
+  fill("event-items", dated.filter(e => e.kind === "event" && e.at >= tomorrow).map(e => ({ title: e.title, note: `${e.at.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", ...(e.at.getTime() - now.getTime() > 300 * 86400000 && { year: "numeric" }) })}, ${time(e.at)}` })), "Nothing coming up", 3);
+}
+
+let shownDay = "";
+function tick() {
+  const now = new Date();
+  clock.textContent = time(now);
+  if (shownDay === now.toDateString()) return;
+  shownDay = now.toDateString();
+  dateLabel.textContent = now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  zone.textContent = Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, " ");
+  draw();
+}
+tick();
+setInterval(tick, 1000);
+
+function fail(message: string) {
+  status.textContent = message;
+  if (!entries) for (const id of ["today-items", "event-items"]) fill(id, [], "Not available", 0);
+}
+
 function render(result: { structuredContent?: unknown; content?: { type: string; text?: string }[] }) {
   try {
-    const entries = decode(result).entries;
-    container.replaceChildren();
-    status.textContent = entries.length ? `${entries.length} entries` : "Nothing scheduled yet";
-    for (const kind of ["event", "workout", "journal"] as const) {
-      const section = document.createElement("section");
-      const title = document.createElement("h2");
-      title.textContent = ({ event: "Events", workout: "Workouts", journal: "Journal" })[kind];
-      section.append(title);
-      const filtered = entries.filter(e => e.kind === kind);
-      if (!filtered.length) {
-        const empty = document.createElement("p"); empty.className = "empty"; empty.textContent = `No ${kind}s yet`;
-        section.append(empty);
-      }
-      for (const entry of filtered) {
-        const row = document.createElement("article");
-        const name = document.createElement("strong"); name.textContent = entry.title;
-        row.append(name);
-        if (entry.starts_at) {
-          const when = document.createElement("time");
-          when.dateTime = entry.starts_at;
-          when.textContent = new Date(entry.starts_at).toLocaleString();
-          row.append(when);
-        }
-        if (entry.details) {
-          const details = document.createElement("p"); details.textContent = entry.details;
-          row.append(details);
-        }
-        if (entry.completed) {
-          const done = document.createElement("span"); done.className = "done"; done.textContent = "Completed";
-          row.append(done);
-        }
-        section.append(row);
-      }
-      container.append(section);
-    }
-  } catch (error) {
-    status.textContent = error instanceof Error ? error.message : "Could not load MyDay";
+    entries = decode(result).entries;
+    draw();
+    status.textContent = `Updated ${time(new Date())}`;
+  } catch {
+    fail("Could not read MyDay data");
   }
 }
 
@@ -65,7 +85,7 @@ refresh.addEventListener("click", async () => {
   refresh.disabled = true;
   status.textContent = "Refreshing…";
   try { render(await app.callServerTool({ name: "show_myday", arguments: {} })); }
-  catch { status.textContent = "Could not refresh MyDay"; }
+  catch { fail("Could not refresh MyDay"); }
   finally { refresh.disabled = false; }
 });
 
@@ -73,5 +93,5 @@ void app.connect().then(async () => {
   // The host normally supplies the first tool result. Explicit refresh also
   // covers hosts that preload the view before calling the tool.
   try { render(await app.callServerTool({ name: "show_myday", arguments: {} })); }
-  catch { status.textContent = "Could not load MyDay"; }
-}).catch(() => { status.textContent = "Could not connect to Claude"; });
+  catch { fail("Could not load MyDay"); }
+}).catch(() => { fail("Could not connect to Claude"); });

@@ -6,26 +6,36 @@
   <meta name="color-scheme" content="light dark" />
   <title>MyDay widget</title>
   <style>
-    :root { font-family: system-ui, -apple-system, sans-serif; color-scheme: light dark; }
+    :root { font-family: system-ui, -apple-system, sans-serif; color-scheme: light dark; --accent: light-dark(#23754a, #5fc98d); --line: color-mix(in srgb, currentColor 16%, transparent); }
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 16px; max-width: 700px; background: transparent; }
-    header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-    h1 { font-size: 20px; margin: 0; }
-    #status { font-size: 12px; opacity: .65; margin-left: auto; }
-    button { background: #2f8856; color: white; border: 0; border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+    body { margin: 0; padding: 12px; max-width: 640px; background: transparent; }
+    #card { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+    section { min-width: 0; min-height: 164px; padding: 14px; display: flex; flex-direction: column; }
+    section:nth-child(odd) { border-right: 1px solid var(--line); }
+    section:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+    h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--accent); }
+    .big { font-size: clamp(18px, 5.8vw, 34px); font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums; }
+    .muted { font-size: 12px; opacity: .7; margin: 4px 0 0; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    li { padding: 4px 0; font-size: 13px; }
+    li strong, li span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    li strong { font-weight: 600; }
+    li span { font-size: 12px; opacity: .7; }
+    #today ul { margin-top: 6px; }
+    footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; min-height: 28px; }
+    #status { font-size: 12px; opacity: .7; }
+    button { background: none; color: var(--accent); border: 1px solid var(--line); border-radius: 8px; padding: 5px 11px; font: inherit; font-size: 12px; cursor: pointer; }
     button:disabled { opacity: .5; }
-    #entries { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-    section { border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: 12px; padding: 12px; }
-    h2 { font-size: 14px; margin: 0 0 8px; color: #39a367; }
-    article { border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); padding: 9px 0; font-size: 13px; }
-    article strong, article time { display: block; }
-    article time, article p, .empty { opacity: .7; font-size: 12px; margin: 4px 0; }
-    .done { color: #39a367; font-size: 11px; }
   </style>
 </head>
 <body>
-  <header><h1>✳ MyDay</h1><span id="status">Loading…</span><button id="refresh" type="button">Refresh</button></header>
-  <div id="entries" aria-live="polite"></div>
+  <main id="card">
+    <section id="finance"><h2>Finance</h2><div class="big" aria-hidden="true">$ —</div><p class="muted">Coming soon</p></section>
+    <section id="today"><h2>Today</h2><div class="big" id="date"></div><div id="today-items"><p class="muted">Loading…</p></div></section>
+    <section id="events"><h2>Events</h2><div id="event-items"><p class="muted">Loading…</p></div></section>
+    <section id="time"><h2>Time</h2><div class="big" id="clock"></div><p class="muted" id="zone"></p></section>
+  </main>
+  <footer><span id="status" role="status"></span><button id="refresh" type="button">Refresh</button></footer>
   <!--WIDGET_SCRIPT-->
 </body>
 </html>
