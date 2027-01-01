@@ -23,9 +23,9 @@ def validate(path: Path) -> None:
         raise ValueError("Unexpected or missing CFBundleIdentifier")
     if info.get("ITSAppUsesNonExemptEncryption") is not False:
         raise ValueError("Missing ITSAppUsesNonExemptEncryption=false declaration")
-    for key in ("NSHealthShareUsageDescription", "NSCalendarsFullAccessUsageDescription"):
+    for key in ("NSHealthShareUsageDescription", "NSHealthUpdateUsageDescription", "NSCalendarsFullAccessUsageDescription"):
         if not info.get(key):
-            raise ValueError(f"Missing {key}; iOS would terminate the app when it asks for access")
+            raise ValueError(f"Missing {key}; required by iOS or App Store Connect")
     orientations = info.get("UISupportedInterfaceOrientations")
     if not isinstance(orientations, list) or PORTRAIT not in orientations:
         raise ValueError("Missing iPhone UISupportedInterfaceOrientations array")
