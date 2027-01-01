@@ -32,8 +32,8 @@ private struct RootView: View {
                         .tabItem { Label("Workouts", systemImage: "figure.run") }
                     NavigationStack { EntryListView(store: store, kind: .journal) }
                         .tabItem { Label("Journal", systemImage: "book.closed") }
-                    NavigationStack { SettingsView(store: store) }
-                        .tabItem { Label("Settings", systemImage: "gearshape") }
+                    NavigationStack { FinanceView(store: store) }
+                        .tabItem { Label("Finance", systemImage: "dollarsign.circle") }
                 }
                 .task { await store.refresh() }
             } else {
@@ -78,6 +78,7 @@ private struct ConnectView: View {
 private struct TodayView: View {
     @ObservedObject var store: MyDayStore
     @State private var showingAdd = false
+    @State private var showingSettings = false
 
     private var today: [Entry] {
         store.entries.filter { entry in
@@ -130,12 +131,18 @@ private struct TodayView: View {
                 Button { Task { await store.refresh() } } label: { Image(systemName: "arrow.clockwise") }
                     .accessibilityLabel("Refresh")
             }
+            // iPhone shows at most five tabs before hiding the rest under More.
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showingSettings = true } label: { Image(systemName: "gearshape") }
+                    .accessibilityLabel("Settings")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showingAdd = true } label: { Image(systemName: "plus") }
                     .accessibilityLabel("Add entry")
             }
         }
         .sheet(isPresented: $showingAdd) { AddEntrySheet(store: store, initialKind: .event) }
+        .sheet(isPresented: $showingSettings) { NavigationStack { SettingsView(store: store) } }
         .refreshable { await store.refresh() }
     }
 }
@@ -253,6 +260,7 @@ private struct AddEntrySheet: View {
 
 private struct SettingsView: View {
     @ObservedObject var store: MyDayStore
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Form {
@@ -266,5 +274,6 @@ private struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
     }
 }

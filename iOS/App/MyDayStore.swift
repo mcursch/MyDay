@@ -6,6 +6,7 @@ import MyDayCore
 @MainActor
 final class MyDayStore: ObservableObject {
     @Published private(set) var entries: [Entry] = []
+    @Published private(set) var expenses: [Expense] = []
     @Published private(set) var isConnected: Bool
     @Published private(set) var isRefreshing = false
     @Published private(set) var showingCachedData = false
@@ -13,17 +14,20 @@ final class MyDayStore: ObservableObject {
 
     private let server = URL(string: "https://myday.srv1891388.hstgr.cloud")!
     private let cache: LocalEntryRepository
+    private let expenseCache: LocalRepository<Expense>
     private var token: String?
 
     init() {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         // Keep the previous local-only prototype's entries.json untouched.
         cache = LocalEntryRepository(fileURL: folder.appendingPathComponent("MyDay/server-cache.json"))
+        expenseCache = LocalRepository(fileURL: folder.appendingPathComponent("MyDay/expense-cache.json"))
         token = TokenVault.read()
         isConnected = token != nil
         do {
             entries = try cache.load()
-            showingCachedData = !entries.isEmpty
+            expenses = try expenseCache.load()
+            showingCachedData = !entries.isEmpty || !expenses.isEmpty
         } catch {
             errorMessage = "Could not open the local cache: \(error.localizedDescription)"
         }
@@ -45,6 +49,7 @@ final class MyDayStore: ObservableObject {
             token = candidate
             isConnected = true
             receive(remote)
+            await refreshExpenses()
             return true
         } catch {
             errorMessage = error.localizedDescription
@@ -59,6 +64,7 @@ final class MyDayStore: ObservableObject {
         do {
             let remote = try await client().listEntries()
             receive(remote)
+            await refreshExpenses()
         } catch {
             showingCachedData = true
             errorMessage = "Could not reach MyDay. Showing last synced entries; changes require a connection. \(error.localizedDescription)"
@@ -105,13 +111,50 @@ final class MyDayStore: ObservableObject {
         }
     }
 
+    /// Kept separate so a problem with expenses never hides freshly loaded entries.
+    private func refreshExpenses() async {
+        do {
+            expenses = try await client().listExpenses()
+            cacheSnapshot()
+        } catch {
+            errorMessage = "Could not refresh expenses: \(error.localizedDescription)"
+        }
+    }
+
+    func save(_ draft: ExpenseDraft, id: String?) async -> Bool {
+        do {
+            let saved = try await client().saveExpense(draft, id: id)
+            expenses.removeAll { $0.id == saved.id }
+            expenses.insert(saved, at: expenses.firstIndex { $0.spentOn <= saved.spentOn } ?? expenses.endIndex)
+            errorMessage = nil
+            cacheSnapshot()
+            return true
+        } catch {
+            errorMessage = "Not saved to MyDay: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    func delete(_ expense: Expense) async {
+        do {
+            try await client().deleteExpense(id: expense.id)
+            expenses.removeAll { $0.id == expense.id }
+            errorMessage = nil
+            cacheSnapshot()
+        } catch {
+            errorMessage = "Not deleted from MyDay: \(error.localizedDescription)"
+        }
+    }
+
     func disconnect() {
         TokenVault.clear()
         token = nil
         isConnected = false
         entries = []
+        expenses = []
         showingCachedData = false
         errorMessage = nil
+        try? expenseCache.save([])
         try? cache.save([]) // Clear private cached server data on sign-out.
     }
 
@@ -125,6 +168,7 @@ final class MyDayStore: ObservableObject {
     private func cacheSnapshot() {
         do {
             try cache.save(entries)
+            try expenseCache.save(expenses)
         } catch {
             errorMessage = "MyDay is updated, but this iPhone could not cache the result: \(error.localizedDescription)"
         }

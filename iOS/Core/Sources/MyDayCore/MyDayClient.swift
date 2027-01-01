@@ -157,7 +157,7 @@ public struct MyDayClient: Sendable {
         return "api/v1/entries/\(id)"
     }
 
-    private func send(path: String, method: String = "GET", body: Data? = nil,
+    func send(path: String, method: String = "GET", body: Data? = nil,
                       query: [URLQueryItem] = []) async throws -> Data {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { throw MyDayError.invalidURL }
         components.path = "/" + path

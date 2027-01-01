@@ -5,7 +5,7 @@ A private daily dashboard with a same-origin REST API and a read-only interactiv
 - Frontend: React + Vite at `/`
 - Health: `GET /health` (public)
 - OpenAPI: `/docs` (schema only; no private data)
-- REST: `/api/v1/entries`, `/api/v1/today`, and `/api/v1/access` (Bearer token)
+- REST: `/api/v1/entries`, `/api/v1/expenses`, `/api/v1/today`, and `/api/v1/access` (Bearer token)
 - Claude custom connector: `https://<host>/mcp/` (Bearer read token); `show_myday` opens the in-chat dashboard
 - iPhone prototype: [`iOS/`](iOS/README.md) (native SwiftUI, VPS-backed entries with on-device read cache, Xcode build required)
 
@@ -33,6 +33,8 @@ curl -H "Authorization: Bearer $MYDAY_READ_TOKEN" http://127.0.0.1:8000/api/v1/t
 ```
 
 Types: `event`, `workout`, `journal`. `GET /api/v1/entries?kind=journal&limit=50&offset=0` lists a page of entries (max 200 per page). `PATCH /api/v1/entries/{id}` updates `title`, `details`, `starts_at`, or `completed`; `DELETE` removes it. Dates must carry a timezone and are stored in UTC. SQLite persists on the Docker volume.
+
+Expenses live at `/api/v1/expenses` with the same list, get, create, `PATCH`, and `DELETE` pattern: `title`, `amount_cents` (whole US cents), `category`, `spent_on` (`YYYY-MM-DD`), and `notes`. They are deliberately not an entry `kind`, because iPhone builds up to 12.1 cannot decode unknown kinds. Claude's MCP tools do not return expenses.
 
 ## Deploy on the VPS
 

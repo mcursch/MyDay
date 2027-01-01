@@ -94,3 +94,31 @@ def test_entries_can_be_paged_without_duplicates(tmp_path):
         ids = [entry["id"] for page in pages for entry in page]
         assert len(ids) == len(set(ids)) == 3
         assert c.get("/api/v1/entries?offset=-1", headers=READ).status_code == 422
+
+
+def test_expense_crud_auth_and_validation(tmp_path):
+    url = "/api/v1/expenses"
+    lunch = {"title": "Lunch", "amount_cents": 1250, "category": "Dining", "spent_on": "2026-12-31"}
+    with client(tmp_path) as c:
+        assert c.get(url).status_code == 401
+        assert c.post(url, headers=READ, json=lunch).status_code == 401
+        for bad in ({"amount_cents": 0}, {"amount_cents": -5}, {"amount_cents": 12.5}, {"title": ""}, {"spent_on": "nope"}):
+            assert c.post(url, headers=WRITE, json={**lunch, **bad}).status_code == 422, bad
+        created = c.post(url, headers=WRITE, json=lunch)
+        assert created.status_code == 201, created.text
+        expense = created.json()
+        assert {k: expense[k] for k in lunch} == lunch and expense["notes"] == ""
+        item = f"{url}/{expense['id']}"
+        assert c.patch(item, headers=READ, json={"amount_cents": 1}).status_code == 401
+        assert c.patch(item, headers=WRITE, json={"amount_cents": None}).status_code == 422
+        updated = c.patch(item, headers=WRITE, json={"amount_cents": 1399, "spent_on": "2026-12-30"}).json()
+        assert (updated["amount_cents"], updated["spent_on"], updated["title"]) == (1399, "2026-12-30", "Lunch")
+        # Released iPhone builds reject unknown entry kinds, so expenses must stay out of entries.
+        assert c.get("/api/v1/entries", headers=READ).json() == []
+    with client(tmp_path) as c:
+        assert c.get(url, headers=READ).json() == [updated]
+        assert c.delete(item, headers=READ).status_code == 401
+        assert c.delete(item, headers=WRITE).status_code == 204
+        assert c.get(item, headers=READ).status_code == 404
+        assert c.patch(item, headers=WRITE, json={"title": "x"}).status_code == 404
+        assert c.delete(item, headers=WRITE).status_code == 404

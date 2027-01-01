@@ -6,7 +6,7 @@ import logging
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -49,6 +49,30 @@ class EntryUpdate(BaseModel):
         return EntryCreate.require_timezone(value)
 
     @field_validator("title", "details", "completed")
+    @classmethod
+    def non_null_fields(cls, value):
+        if value is None:
+            raise ValueError("This field cannot be null")
+        return value
+
+
+class ExpenseCreate(BaseModel):
+    """Money is whole cents and spent_on is a plain calendar date, so neither rounds nor shifts."""
+    title: str = Field(min_length=1, max_length=200)
+    amount_cents: int = Field(gt=0, le=10_000_000_000)
+    category: str = Field(default="Other", min_length=1, max_length=50)
+    spent_on: date
+    notes: str = Field(default="", max_length=10000)
+
+
+class ExpenseUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    amount_cents: int | None = Field(default=None, gt=0, le=10_000_000_000)
+    category: str | None = Field(default=None, min_length=1, max_length=50)
+    spent_on: date | None = None
+    notes: str | None = Field(default=None, max_length=10000)
+
+    @field_validator("*")
     @classmethod
     def non_null_fields(cls, value):
         if value is None:
@@ -168,6 +192,33 @@ def create_app(
     def delete_entry(entry_id: str):
         if not store.delete(entry_id):
             raise HTTPException(404, "Entry not found")
+
+    @app.get("/api/v1/expenses")
+    def get_expenses(limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0)):
+        return store.list_expenses(limit, offset)
+
+    @app.get("/api/v1/expenses/{expense_id}")
+    def get_expense(expense_id: str):
+        expense = store.get_expense(expense_id)
+        if not expense:
+            raise HTTPException(404, "Expense not found")
+        return expense
+
+    @app.post("/api/v1/expenses", status_code=201)
+    def create_expense(expense: ExpenseCreate):
+        return store.create_expense(expense.model_dump(mode="json"))
+
+    @app.patch("/api/v1/expenses/{expense_id}")
+    def update_expense(expense_id: str, expense: ExpenseUpdate):
+        result = store.update_expense(expense_id, expense.model_dump(mode="json", exclude_unset=True))
+        if not result:
+            raise HTTPException(404, "Expense not found")
+        return result
+
+    @app.delete("/api/v1/expenses/{expense_id}", status_code=204)
+    def delete_expense(expense_id: str):
+        if not store.delete_expense(expense_id):
+            raise HTTPException(404, "Expense not found")
 
     @app.get("/api/v1/today")
     def get_today():

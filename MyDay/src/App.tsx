@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import Finance from "./components/Finance";
 import "./App.css";
 
 type Kind = "event" | "workout" | "journal";
@@ -27,6 +28,7 @@ function App() {
   const [startsAt, setStartsAt] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -94,7 +96,7 @@ function App() {
     <main className="shell">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">✳</span> MyDay <span className="tagline">your day, at a glance</span></div>
-        {token && <div className="row"><button className="plain-button" onClick={() => void load()}>Refresh</button><button className="plain-button" onClick={() => { sessionStorage.removeItem("myday_token"); setToken(""); setEntries([]); setError(""); }}>Lock</button></div>}
+        {token && <div className="row"><button className="plain-button" onClick={() => { void load(); setRefreshKey(k => k + 1); }}>Refresh</button><button className="plain-button" onClick={() => { sessionStorage.removeItem("myday_token"); setToken(""); setEntries([]); setError(""); }}>Lock</button></div>}
       </header>
       <section className="hero"><div className="eyebrow">PERSONAL DASHBOARD</div><h1>Make today count<span className="accent">.</span></h1><p>{today}</p></section>
       {!token ? (
@@ -119,6 +121,7 @@ function App() {
               </article>
             ))}
           </section>
+          <Finance token={token} refreshKey={refreshKey} />
           <section className="card add-card"><div><div className="eyebrow">CAPTURE THE MOMENT</div><h2>Add to your day</h2><p>Events, workouts, and notes—all in one place.</p></div>
             <form onSubmit={addEntry} className="add-form">
               <label>Type<select value={kind} onChange={e => setKind(e.target.value as Kind)}><option value="event">Event</option><option value="workout">Workout</option><option value="journal">Journal</option></select></label>
