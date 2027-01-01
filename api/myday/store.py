@@ -42,6 +42,10 @@ class Store:
                 synced_at TEXT NOT NULL, PRIMARY KEY (user_id, source, external_id)
             )""")
             db.execute("CREATE INDEX IF NOT EXISTS imports_day ON imports(user_id, day)")
+            db.execute("""CREATE TABLE IF NOT EXISTS connections (
+                user_id TEXT NOT NULL, provider TEXT NOT NULL, secret TEXT NOT NULL,
+                last_sync TEXT, error TEXT, PRIMARY KEY (user_id, provider)
+            )""")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -127,17 +131,74 @@ class Store:
         with self.connect() as db:
             db.execute("DELETE FROM imports WHERE user_id = ? AND source = ? AND day BETWEEN ? AND ?",
                        (user_id, source, first_day, last_day))
-            db.executemany("INSERT OR REPLACE INTO imports VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [
-                (user_id, source, i["external_id"], i["kind"], i["title"], i["detail"], i["day"],
-                 i["starts_at"], i["ends_at"], i["all_day"], json.dumps(i["data"]), now) for i in items])
+            self._put_imports(db, source, items, user_id, now)
 
-    def list_imports(self, first_day, last_day, user_id=OWNER):
+    @staticmethod
+    def _put_imports(db, source, items, user_id, now):
+        db.executemany("INSERT OR REPLACE INTO imports VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [
+            (user_id, source, i["external_id"], i["kind"], i["title"], i["detail"], i["day"],
+             i["starts_at"], i["ends_at"], i["all_day"], json.dumps(i["data"]), now) for i in items])
+
+    def merge_imports(self, source, items, removed_ids, user_id=OWNER):
+        """Apply a provider's incremental changes."""
         with self.connect() as db:
-            rows = db.execute("""SELECT source, external_id, kind, title, detail, day, starts_at, ends_at, all_day, data, synced_at
-                FROM imports WHERE user_id = ? AND day BETWEEN ? AND ? ORDER BY day, starts_at, external_id""",
-                (user_id, first_day, last_day))
+            db.executemany("DELETE FROM imports WHERE user_id = ? AND source = ? AND external_id = ?",
+                           [(user_id, source, i) for i in removed_ids])
+            self._put_imports(db, source, items, user_id, utc_now())
+
+    def list_imports(self, first_day, last_day, kinds, user_id=OWNER):
+        with self.connect() as db:
+            rows = db.execute(f"""SELECT source, external_id, kind, title, detail, day, starts_at, ends_at, all_day, data, synced_at
+                FROM imports WHERE user_id = ? AND day BETWEEN ? AND ? AND kind IN ({",".join("?" * len(kinds))})
+                ORDER BY day, starts_at, external_id""", (user_id, first_day, last_day, *kinds))
             return [{**dict(r), "all_day": bool(r["all_day"]), "data": json.loads(r["data"])} for r in rows]
 
     def delete_imports(self, source, user_id=OWNER):
         with self.connect() as db:
             db.execute("DELETE FROM imports WHERE user_id = ? AND source = ?", (user_id, source))
+
+    def list_connections(self, user_id=OWNER):
+        with self.connect() as db:
+            return [dict(r) for r in db.execute("SELECT provider, last_sync, error FROM connections WHERE user_id = ?", (user_id,))]
+
+    def get_connection(self, provider, user_id=OWNER):
+        with self.connect() as db:
+            return db.execute("SELECT secret FROM connections WHERE user_id = ? AND provider = ?", (user_id, provider)).fetchone()
+
+    def save_connection(self, provider, secret, user_id=OWNER):
+        with self.connect() as db:
+            db.execute("""INSERT INTO connections (user_id, provider, secret) VALUES (?,?,?)
+                ON CONFLICT (user_id, provider) DO UPDATE SET secret = excluded.secret""", (user_id, provider, secret))
+
+    def mark_connection(self, provider, last_sync, error, user_id=OWNER):
+        with self.connect() as db:
+            db.execute("UPDATE connections SET last_sync = COALESCE(?, last_sync), error = ? WHERE user_id = ? AND provider = ?",
+                       (last_sync, error, user_id, provider))
+
+    def delete_connection(self, provider, user_id=OWNER):
+        with self.connect() as db:
+            db.execute("DELETE FROM connections WHERE user_id = ? AND provider = ?", (user_id, provider))
+
+
+def combine_sources(rows):
+    """Show one health row per day and drop Oura workouts that Apple Health also reported."""
+    apple_starts = [datetime.fromisoformat(r["starts_at"]) for r in rows
+                    if r["source"] == "apple_health" and r["kind"] == "workout" and r["starts_at"]]
+    combined, days = [], {}
+    for row in rows:
+        if row["kind"] == "health":
+            # Oura is the better source for sleep and recovery; the phone for movement.
+            existing = days.get(row["day"])
+            if existing is None:
+                days[row["day"]] = {**row}
+                combined.append(days[row["day"]])
+                continue
+            oura, apple = (row, existing) if row["source"] == "oura" else (existing, row)
+            movement = {k: v for k, v in apple["data"].items() if k in ("steps", "kcal")}
+            existing.update(source="combined", data={**apple["data"], **oura["data"], **movement})
+        elif row["source"] == "oura" and row["starts_at"] and any(
+                abs((datetime.fromisoformat(row["starts_at"]) - s).total_seconds()) < 600 for s in apple_starts):
+            continue
+        else:
+            combined.append(row)
+    return combined

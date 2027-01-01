@@ -35,6 +35,8 @@ public struct Entry: Codable, Identifiable, Sendable, Equatable {
               updatedAt: ISO8601DateFormatter().string(from: now))
     }
 
+    public static func date(from value: String) -> Date? { parseDate(value) }
+
     private static func parseDate(_ value: String) -> Date? {
         let withFractions = ISO8601DateFormatter()
         withFractions.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -57,7 +59,7 @@ public struct EntryDraft: Encodable, Sendable {
 }
 
 public enum MyDayError: Error, Equatable, LocalizedError, Sendable {
-    case invalidURL, missingToken, readOnlyToken, emptyTitle, unauthorized, server(Int), invalidResponse
+    case invalidURL, missingToken, readOnlyToken, emptyTitle, unauthorized, server(Int), invalidResponse, rejected(String)
 
     public var errorDescription: String? {
         switch self {
@@ -67,6 +69,7 @@ public enum MyDayError: Error, Equatable, LocalizedError, Sendable {
         case .emptyTitle: "Enter a title."
         case .unauthorized: "Access denied. Check your MyDay write token."
         case .server(let code): "MyDay returned HTTP \(code)."
+        case .rejected(let reason): reason
         case .invalidResponse: "MyDay returned an unexpected response."
         }
     }
@@ -174,6 +177,9 @@ public struct MyDayClient: Sendable {
         }
         let (data, response) = try await transport.data(for: request)
         if response.statusCode == 401 { throw MyDayError.unauthorized }
+        if response.statusCode == 409, let detail = try? JSONDecoder().decode([String: String].self, from: data)["detail"] {
+            throw MyDayError.rejected(detail)
+        }
         guard (200...299).contains(response.statusCode) else { throw MyDayError.server(response.statusCode) }
         return data
     }

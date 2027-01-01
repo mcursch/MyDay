@@ -1,16 +1,16 @@
 export type ImportedItem = {
-  source: string; external_id: string; kind: "event" | "workout" | "health"; title: string; detail: string;
+  source: string; external_id: string; kind: string; title: string; detail: string;
   day: string; starts_at: string | null; all_day: boolean; data: Record<string, number>;
 };
 
-const day = (offset: number) => {
+export const dayOffset = (offset: number) => {
   const d = new Date();
   d.setDate(d.getDate() + offset);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
 export async function loadImports(token: string): Promise<ImportedItem[]> {
-  const response = await fetch(`/api/v1/imports?first_day=${day(-30)}&last_day=${day(30)}`, { headers: { Authorization: `Bearer ${token}` } });
+  const response = await fetch(`/api/v1/imports?first_day=${dayOffset(-30)}&last_day=${dayOffset(30)}`, { headers: { Authorization: `Bearer ${token}` } });
   if (!response.ok) throw new Error("Could not load connected apps");
   return await response.json() as ImportedItem[];
 }
@@ -18,14 +18,16 @@ export async function loadImports(token: string): Promise<ImportedItem[]> {
 /** Upcoming calendar events soonest first; past workouts newest first. */
 export function importsFor(kind: string, items: ImportedItem[]) {
   const matching = items.filter(i => i.kind === kind);
-  return kind === "event" ? matching.filter(i => i.day >= day(0)) : matching.reverse();
+  return kind === "event" ? matching.filter(i => i.day >= dayOffset(0)) : matching.reverse();
 }
 
 export function HealthLine({ items }: { items: ImportedItem[] }) {
   const latest = items.filter(i => i.kind === "health").pop();
   if (!latest) return null;
-  const { sleep, steps, kcal, rhr, hrv } = latest.data;
+  const { sleep, steps, kcal, rhr, hrv, readiness, sleep_score } = latest.data;
   const facts = [
+    readiness !== undefined && `${readiness} readiness`,
+    sleep_score !== undefined && `${sleep_score} sleep score`,
     sleep !== undefined && `${Math.floor(sleep / 60)}h ${Math.floor(sleep % 60)}m sleep`,
     steps !== undefined && `${Math.round(steps).toLocaleString()} steps`,
     kcal !== undefined && `${Math.round(kcal)} kcal active`,

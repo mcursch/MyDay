@@ -294,6 +294,7 @@ private struct SettingsView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             ImportSettings(store: store)
+            ServerConnections(store: store)
             Section("Account") {
                 Button("Change write token", role: .destructive) { store.disconnect() }
             }

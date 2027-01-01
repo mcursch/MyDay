@@ -16,6 +16,9 @@ final class MyDayStore: ObservableObject {
         (UserDefaults.standard.stringArray(forKey: "enabledImports") ?? []).compactMap(ImportSource.init))
     @Published private(set) var changingImports = false
     @Published private(set) var importMessage: String?
+    @Published private(set) var finance: FinanceSummary?
+    @Published private(set) var connections: [Connection] = []
+    @Published private(set) var connectionMessage: String?
 
     private let server = URL(string: "https://myday.srv1891388.hstgr.cloud")!
     private let cache: LocalEntryRepository
@@ -163,6 +166,7 @@ final class MyDayStore: ObservableObject {
         do {
             let window = ImportWindow(daysBack: 30, daysAhead: 30)
             imports = try await client().listImports(from: window.first, to: window.last)
+            finance = try await client().finance(from: window.first, to: window.last)
         } catch {
             importMessage = "Could not load connected apps: \(error.localizedDescription)"
         }
@@ -180,6 +184,27 @@ final class MyDayStore: ObservableObject {
             items = try CalendarImporter.items(in: window)
         }
         try await client().replaceImports(source, from: window.first, to: window.last, items: items)
+    }
+
+    func loadConnections() async {
+        do { connections = try await client().connections() } catch { connectionMessage = error.localizedDescription }
+    }
+
+    func startConnection(_ item: Connection) async -> URL? {
+        connectionMessage = nil
+        do { return try await client().startConnection(item.provider) } catch {
+            connectionMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    func syncConnection(_ item: Connection) async {
+        changingImports = true
+        defer { changingImports = false }
+        connectionMessage = nil
+        do { try await client().syncConnection(item.provider) } catch { connectionMessage = error.localizedDescription }
+        await loadConnections()
+        await syncImports()
     }
 
     func setImport(_ source: ImportSource, enabled: Bool) async {
@@ -210,6 +235,8 @@ final class MyDayStore: ObservableObject {
         entries = []
         expenses = []
         imports = []
+        finance = nil
+        connections = []
         showingCachedData = false
         errorMessage = nil
         try? expenseCache.save([])

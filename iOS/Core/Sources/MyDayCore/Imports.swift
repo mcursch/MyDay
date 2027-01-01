@@ -79,3 +79,49 @@ extension MyDayClient {
         _ = try await send(path: "api/v1/imports/\(source.rawValue)", method: "DELETE")
     }
 }
+
+public struct Connection: Decodable, Identifiable, Sendable, Equatable {
+    public let provider: String
+    public let title: String
+    public let configured: Bool
+    public let connected: Bool
+    public let lastSync: String?
+    public let error: String?
+    public var id: String { provider }
+}
+
+public struct FinanceSummary: Decodable, Sendable, Equatable {
+    public let accounts: [ImportedItem]
+    public let holdings: [ImportedItem]
+    public let transactions: [ImportedItem]
+}
+
+extension MyDayClient {
+    private func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(type, from: data)
+    }
+
+    public func connections() async throws -> [Connection] {
+        try decode([Connection].self, await send(path: "api/v1/connections"))
+    }
+
+    /// The provider's own sign-in page; MyDay never sees the password.
+    public func startConnection(_ provider: String) async throws -> URL {
+        struct Start: Decodable { let url: URL }
+        let url = try decode(Start.self, await send(path: "api/v1/connections/\(provider)/start", method: "POST")).url
+        guard url.scheme == "https" else { throw MyDayError.invalidResponse }
+        return url
+    }
+
+    public func syncConnection(_ provider: String) async throws {
+        _ = try await send(path: "api/v1/connections/\(provider)/sync", method: "POST")
+    }
+
+    public func finance(from first: Date, to last: Date) async throws -> FinanceSummary {
+        try decode(FinanceSummary.self, await send(path: "api/v1/finance", query: [
+            URLQueryItem(name: "first_day", value: Expense.day(from: first)),
+            URLQueryItem(name: "last_day", value: Expense.day(from: last))]))
+    }
+}

@@ -22,3 +22,15 @@ final class ImportTests: XCTestCase {
         XCTAssertEqual(item.startDate, start)
     }
 }
+
+final class ConnectionDecodingTests: XCTestCase {
+    func testServerPayloadsDecode() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let row = #"{"source":"oura","external_id":"d","kind":"health","title":"T","detail":"","day":"2026-12-31","starts_at":null,"ends_at":null,"all_day":false,"data":{"sleep_score":82},"synced_at":"x"}"#
+        let finance = try decoder.decode(FinanceSummary.self, from: Data(#"{"accounts":[\#(row)],"holdings":[],"transactions":[]}"#.utf8))
+        XCTAssertEqual(finance.accounts[0].data["sleep_score"], 82, "metric names must survive snake case conversion")
+        let status = try decoder.decode([Connection].self, from: Data(#"[{"provider":"oura","title":"Oura","configured":true,"connected":false,"last_sync":null,"error":null}]"#.utf8))
+        XCTAssertNil(status[0].lastSync)
+    }
+}

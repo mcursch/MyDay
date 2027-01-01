@@ -36,6 +36,14 @@ Types: `event`, `workout`, `journal`. `GET /api/v1/entries?kind=journal&limit=50
 
 Expenses live at `/api/v1/expenses` with the same list, get, create, `PATCH`, and `DELETE` pattern: `title`, `amount_cents` (whole US cents), `category`, `spent_on` (`YYYY-MM-DD`), and `notes`. They are deliberately not an entry `kind`, because iPhone builds up to 12.1 cannot decode unknown kinds. Claude's MCP tools do not return expenses.
 
+## Connected apps
+
+The iPhone uploads Apple Health and Apple Calendar when enabled in Settings. The server syncs Oura, SnapTrade (read-only brokerages) and Plaid (bank transactions) hourly; each stays off until its keys and `MYDAY_ENCRYPTION_KEY` are in `.env` (see `.env.example`). User credentials are encrypted in SQLite, so back up the key separately from the database.
+
+- Register `https://<host>/connect/oura/callback` as the Oura redirect URI.
+- The SnapTrade Personal key may only access its owner's accounts. Serving anyone else needs a commercial key and per-user credentials.
+- Imported data is never returned by the MCP tools. Oura's agreement forbids giving its API data to AI models; keep it that way when adding tools.
+
 ## Deploy on the VPS
 
 1. Clone this repo on the host, copy `.env.example` to `.env`, and generate **two distinct** random tokens. Keep `.env` mode `600`.

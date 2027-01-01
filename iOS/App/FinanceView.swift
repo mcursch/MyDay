@@ -34,6 +34,7 @@ struct FinanceView: View {
                     }
                 }
             }
+            if let finance = store.finance { AccountSections(finance: finance) }
         }
         .navigationTitle("Finance")
         .toolbar {

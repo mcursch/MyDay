@@ -31,7 +31,9 @@ struct HealthSummary: View {
 
     private var metrics: [(String, String)] {
         let data = item.data
-        return [("Sleep", data["sleep"].map { "\(Int($0) / 60)h \(Int($0) % 60)m" }),
+        return [("Readiness", data["readiness"].map { "\(Int($0))" }),
+                ("Sleep score", data["sleep_score"].map { "\(Int($0))" }),
+                ("Sleep", data["sleep"].map { "\(Int($0) / 60)h \(Int($0) % 60)m" }),
                 ("Steps", data["steps"].map { Int($0).formatted() }),
                 ("Active energy", data["kcal"].map { "\(Int($0)) kcal" }),
                 ("Resting heart rate", data["rhr"].map { "\(Int($0.rounded())) bpm" }),
@@ -58,6 +60,84 @@ struct ImportSettings: View {
             if let message = store.importMessage { Text(message).font(.footnote).foregroundStyle(.red) }
         } header: { Text("Connected apps") } footer: {
             Text("MyDay copies workouts, sleep and daily health totals (30 days) and calendar events (past 7 days, next 30) to your MyDay server when the app opens or refreshes. They are not shared with Claude. Turning a source off deletes its copies from the server.")
+        }
+    }
+}
+
+struct ServerConnections: View {
+    @ObservedObject var store: MyDayStore
+    @Environment(\.openURL) private var openURL
+
+    private func status(_ item: Connection) -> String {
+        if !item.configured { return "Needs developer keys on the server" }
+        if !item.connected { return "Not connected" }
+        if let error = item.error { return error }
+        guard let text = item.lastSync, let date = Entry.date(from: text) else { return "Finish signing in, then sync" }
+        return "Synced " + date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    var body: some View {
+        Section {
+            ForEach(store.connections) { item in
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.title)
+                        Text(status(item)).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if item.configured {
+                        Button(item.connected ? "Sync" : "Connect") {
+                            Task {
+                                if item.connected { await store.syncConnection(item) }
+                                else if let url = await store.startConnection(item) { openURL(url) }
+                            }
+                        }
+                        .buttonStyle(.bordered).disabled(store.changingImports)
+                    }
+                }
+            }
+            if let message = store.connectionMessage { Text(message).font(.footnote).foregroundStyle(.red) }
+        } header: { Text("Online accounts") } footer: {
+            Text("You sign in on each provider's own page. Your server then syncs hourly. Add or remove accounts on the MyDay website.")
+        }
+        .task { await store.loadConnections() }
+    }
+}
+
+struct AccountSections: View {
+    let finance: FinanceSummary
+
+    private func money(_ amount: Double?, _ code: String) -> String {
+        amount.map { $0.formatted(.currency(code: code.isEmpty ? "USD" : code)) } ?? "—"
+    }
+
+    private func row(_ title: String, _ detail: String, _ value: String) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            Text(value).monospacedDigit()
+        }
+    }
+
+    var body: some View {
+        if !finance.accounts.isEmpty {
+            Section("Accounts") { ForEach(finance.accounts) { row($0.title, "", money($0.data["value"], $0.detail)) } }
+        }
+        if !finance.holdings.isEmpty {
+            Section("Holdings") {
+                ForEach(finance.holdings) { item in
+                    row(item.title, item.detail, (item.data["units"] ?? 0).formatted(.number.precision(.fractionLength(0...6)))
+                        + (item.data["price"].map { " @ " + $0.formatted(.number.precision(.fractionLength(2...4))) } ?? ""))
+                }
+            }
+        }
+        if !finance.transactions.isEmpty {
+            Section("Bank activity · 30 days") {
+                ForEach(finance.transactions) { row($0.title, $0.day + " · " + $0.detail, money($0.data["amount"].map { -$0 }, "USD")) }
+            }
         }
     }
 }

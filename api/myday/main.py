@@ -1,6 +1,7 @@
 """Same-origin REST frontend and authenticated remote MCP endpoint."""
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 import os
@@ -11,17 +12,20 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .store import Store
+from .connectors import Connections, ConnectorError
+from .store import Store, combine_sources
 
 Kind = Literal["event", "workout", "journal"]
 # Sources a phone may upload. Server-side connectors write through Store instead.
 DeviceSource = Literal["apple_health", "apple_calendar"]
+Provider = Literal["oura", "snaptrade", "plaid"]
+SYNC_SECONDS = 3600
 logger = logging.getLogger("myday.auth")
 
 
@@ -114,7 +118,7 @@ class ImportSnapshot(BaseModel):
 def create_app(
     *, db_path: str | None = None, read_token: str | None = None,
     write_token: str | None = None, static_dir: str | Path | None = None,
-    public_host: str | None = None,
+    public_host: str | None = None, connections: Connections | None = None,
 ) -> FastAPI:
     read_token = read_token if read_token is not None else os.getenv("MYDAY_READ_TOKEN", "")
     write_token = write_token if write_token is not None else os.getenv("MYDAY_WRITE_TOKEN", "")
@@ -122,6 +126,7 @@ def create_app(
     public_host = public_host if public_host is not None else os.getenv("MYDAY_PUBLIC_HOST", "")
     assets = Path(static_dir) if static_dir is not None else Path(os.getenv("MYDAY_STATIC_DIR", str(Path(__file__).resolve().parents[2] / "MyDay" / "dist")))
     store = Store(db_path)
+    connections = connections or Connections(store, public_host=public_host)
     mcp = MCPServer("MyDay", instructions="Read the user's MyDay events, workouts, and journal entries. Do not infer missing records.")
 
     @mcp.tool()
@@ -152,8 +157,21 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if not read_token or not write_token or hmac.compare_digest(read_token, write_token):
             raise RuntimeError("Set distinct MYDAY_READ_TOKEN and MYDAY_WRITE_TOKEN before starting MyDay")
-        async with mcp.session_manager.run():
-            yield
+
+        async def sync_forever():
+            while True:
+                await asyncio.sleep(SYNC_SECONDS)
+                try:
+                    await asyncio.to_thread(connections.sync_all)
+                except Exception as problem:
+                    logging.getLogger("myday.connectors").error("Scheduled sync failed: %s", type(problem).__name__)
+
+        task = asyncio.create_task(sync_forever())
+        try:
+            async with mcp.session_manager.run():
+                yield
+        finally:
+            task.cancel()
 
     app = FastAPI(title="MyDay API", version="0.1.0", lifespan=lifespan)
 
@@ -255,7 +273,49 @@ def create_app(
     # forbid giving their API data to AI models, and calendars contain other people's details.
     @app.get("/api/v1/imports")
     def get_imports(first_day: date, last_day: date):
-        return store.list_imports(first_day.isoformat(), last_day.isoformat())
+        return combine_sources(store.list_imports(first_day.isoformat(), last_day.isoformat(), ("event", "workout", "health")))
+
+    @app.get("/api/v1/finance")
+    def get_finance(first_day: date, last_day: date):
+        """Balances and holdings are current; transactions are limited to the requested days."""
+        return {"accounts": store.list_imports("0001-01-01", "9999-12-31", ("account",)),
+                "holdings": store.list_imports("0001-01-01", "9999-12-31", ("holding",)),
+                "transactions": store.list_imports(first_day.isoformat(), last_day.isoformat(), ("transaction",))[::-1]}
+
+    @app.get("/api/v1/connections")
+    def get_connections():
+        return connections.status()
+
+    @app.post("/api/v1/connections/{provider}/start")
+    def start_connection(provider: Provider):
+        try:
+            return {"url": connections.start(provider)}
+        except ConnectorError as problem:
+            raise HTTPException(409, str(problem)) from None
+
+    @app.post("/api/v1/connections/{provider}/sync", status_code=204)
+    def sync_connection(provider: Provider):
+        error = connections.sync(provider)
+        if error:
+            raise HTTPException(409, error)
+
+    @app.delete("/api/v1/connections/{provider}", status_code=204)
+    def delete_connection(provider: Provider):
+        connections.disconnect(provider)
+
+    # Public by necessity: the browser arrives from Oura without a MyDay token. The
+    # single-use state issued to an authenticated request is what authorizes it.
+    @app.get("/connect/oura/callback", include_in_schema=False)
+    def oura_callback(state: str = "", code: str = ""):
+        try:
+            if not code:
+                raise ConnectorError("Oura sign-in was cancelled.")
+            connections.finish_oura(state, code)
+            message, status = "Oura is connected. You can close this page and return to MyDay.", 200
+        except ConnectorError as problem:
+            message, status = str(problem), 400
+        return HTMLResponse(f"<!doctype html><meta name=viewport content='width=device-width'><title>MyDay</title><p style='font:18px system-ui;margin:3rem'>{message}</p>",
+                            status, headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
 
     @app.put("/api/v1/imports/{source}", status_code=204)
     def put_imports(source: DeviceSource, snapshot: ImportSnapshot):

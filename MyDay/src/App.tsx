@@ -1,4 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import Accounts from "./components/Accounts";
+import Connections from "./components/Connections";
 import Finance from "./components/Finance";
 import { HealthLine, ImportedItem, ImportedRow, importsFor, loadImports } from "./components/Imported";
 import "./App.css";
@@ -127,6 +129,7 @@ function App() {
             ))}
           </section>
           <Finance token={token} refreshKey={refreshKey} />
+          <Accounts token={token} refreshKey={refreshKey} />
           <section className="card add-card"><div><div className="eyebrow">CAPTURE THE MOMENT</div><h2>Add to your day</h2><p>Events, workouts, and notes—all in one place.</p></div>
             <form onSubmit={addEntry} className="add-form">
               <label>Type<select value={kind} onChange={e => setKind(e.target.value as Kind)}><option value="event">Event</option><option value="workout">Workout</option><option value="journal">Journal</option></select></label>
@@ -138,6 +141,7 @@ function App() {
           </section>
         </>
       )}
+      {token && <Connections token={token} refreshKey={refreshKey} onChange={() => { void load(); setRefreshKey(k => k + 1); }} />}
       <footer>MyDay · Your private space</footer>
     </main>
   );
