@@ -11,6 +11,11 @@ final class MyDayStore: ObservableObject {
     @Published private(set) var isRefreshing = false
     @Published private(set) var showingCachedData = false
     @Published var errorMessage: String?
+    @Published private(set) var imports: [ImportedItem] = []
+    @Published private(set) var enabledImports: Set<ImportSource> = Set(
+        (UserDefaults.standard.stringArray(forKey: "enabledImports") ?? []).compactMap(ImportSource.init))
+    @Published private(set) var changingImports = false
+    @Published private(set) var importMessage: String?
 
     private let server = URL(string: "https://myday.srv1891388.hstgr.cloud")!
     private let cache: LocalEntryRepository
@@ -50,6 +55,7 @@ final class MyDayStore: ObservableObject {
             isConnected = true
             receive(remote)
             await refreshExpenses()
+            await syncImports()
             return true
         } catch {
             errorMessage = error.localizedDescription
@@ -65,6 +71,7 @@ final class MyDayStore: ObservableObject {
             let remote = try await client().listEntries()
             receive(remote)
             await refreshExpenses()
+            await syncImports()
         } catch {
             showingCachedData = true
             errorMessage = "Could not reach MyDay. Showing last synced entries; changes require a connection. \(error.localizedDescription)"
@@ -146,12 +153,63 @@ final class MyDayStore: ObservableObject {
         }
     }
 
+    /// Uploads enabled sources, then reads everything back. A failed read never uploads,
+    /// so a locked phone or revoked permission cannot erase the server's copy by accident.
+    private func syncImports() async {
+        importMessage = nil
+        for source in ImportSource.allCases where enabledImports.contains(source) {
+            do { try await upload(source) } catch { importMessage = "\(source.title): \(error.localizedDescription)" }
+        }
+        do {
+            let window = ImportWindow(daysBack: 30, daysAhead: 30)
+            imports = try await client().listImports(from: window.first, to: window.last)
+        } catch {
+            importMessage = "Could not load connected apps: \(error.localizedDescription)"
+        }
+    }
+
+    private func upload(_ source: ImportSource) async throws {
+        let window: ImportWindow
+        let items: [ImportedItem]
+        switch source {
+        case .appleHealth:
+            window = ImportWindow(daysBack: 30, daysAhead: 0)
+            items = try await HealthImporter.items(in: window)
+        case .appleCalendar:
+            window = ImportWindow(daysBack: 7, daysAhead: 30)
+            items = try CalendarImporter.items(in: window)
+        }
+        try await client().replaceImports(source, from: window.first, to: window.last, items: items)
+    }
+
+    func setImport(_ source: ImportSource, enabled: Bool) async {
+        changingImports = true
+        defer { changingImports = false }
+        do {
+            if enabled {
+                switch source {
+                case .appleHealth: try await HealthImporter.requestAccess()
+                case .appleCalendar: try await CalendarImporter.requestAccess()
+                }
+                enabledImports.insert(source)
+            } else {
+                try await client().deleteImports(source)
+                enabledImports.remove(source)
+            }
+            UserDefaults.standard.set(enabledImports.map(\.rawValue), forKey: "enabledImports")
+            await syncImports()
+        } catch {
+            importMessage = error.localizedDescription
+        }
+    }
+
     func disconnect() {
         TokenVault.clear()
         token = nil
         isConnected = false
         entries = []
         expenses = []
+        imports = []
         showingCachedData = false
         errorMessage = nil
         try? expenseCache.save([])

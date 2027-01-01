@@ -122,3 +122,33 @@ def test_expense_crud_auth_and_validation(tmp_path):
         assert c.get(item, headers=READ).status_code == 404
         assert c.patch(item, headers=WRITE, json={"title": "x"}).status_code == 404
         assert c.delete(item, headers=WRITE).status_code == 404
+
+
+def test_import_snapshots_replace_their_window_and_stay_out_of_mcp(tmp_path):
+    url = "/api/v1/imports"
+    window = {"first_day": "2026-12-01", "last_day": "2026-12-31"}
+    run = {"external_id": "run-1", "kind": "workout", "title": "Secret run", "day": "2026-12-30",
+           "starts_at": "2026-12-30T12:00:00Z", "data": {"minutes": 31.5}}
+    old = {"external_id": "old", "kind": "workout", "title": "Old", "day": "2026-11-02"}
+    with client(tmp_path) as c:
+        assert c.get(url, params=window).status_code == 401
+        assert c.put(f"{url}/apple_health", headers=READ, json={**window, "items": []}).status_code == 401
+        assert c.put(f"{url}/oura", headers=WRITE, json={**window, "items": []}).status_code == 422
+        assert c.put(f"{url}/apple_health", headers=WRITE, json={**window, "items": [old]}).status_code == 422
+        put = lambda source, days, items: c.put(f"{url}/{source}", headers=WRITE, json={**days, "items": items}).status_code
+        november = {"first_day": "2026-11-01", "last_day": "2026-11-30"}
+        everything = {"first_day": "2026-01-01", "last_day": "2026-12-31"}
+        ids = lambda: [i["external_id"] for i in c.get(url, headers=READ, params=everything).json()]
+        assert put("apple_health", november, [old]) == 204
+        assert put("apple_health", window, [run]) == put("apple_health", window, [run]) == 204
+        assert put("apple_calendar", window, [{**run, "external_id": "meeting", "kind": "event"}]) == 204
+        assert sorted(ids()) == ["meeting", "old", "run-1"]
+        assert c.get(url, headers=READ, params=window).json()[1]["data"] == {"minutes": 31.5}
+        headers = {**READ, "Accept": "application/json, text/event-stream"}
+        for tool in ("list_entries", "show_myday", "today_summary"):
+            reply = c.post("/mcp/", headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": {}}})
+            assert reply.status_code == 200 and "Secret run" not in reply.text
+        assert put("apple_health", window, []) == 204
+        assert sorted(ids()) == ["meeting", "old"]
+        assert c.delete(f"{url}/apple_health", headers=WRITE).status_code == 204
+        assert ids() == ["meeting"]

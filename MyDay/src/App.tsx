@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import Finance from "./components/Finance";
+import { HealthLine, ImportedItem, ImportedRow, importsFor, loadImports } from "./components/Imported";
 import "./App.css";
 
 type Kind = "event" | "workout" | "journal";
@@ -28,6 +29,7 @@ function App() {
   const [startsAt, setStartsAt] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [imports, setImports] = useState<ImportedItem[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const load = useCallback(async () => {
@@ -46,6 +48,7 @@ function App() {
       }
       setEntries(all);
       setError("");
+      setImports(await loadImports(token));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load entries");
     }
@@ -96,7 +99,7 @@ function App() {
     <main className="shell">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">✳</span> MyDay <span className="tagline">your day, at a glance</span></div>
-        {token && <div className="row"><button className="plain-button" onClick={() => { void load(); setRefreshKey(k => k + 1); }}>Refresh</button><button className="plain-button" onClick={() => { sessionStorage.removeItem("myday_token"); setToken(""); setEntries([]); setError(""); }}>Lock</button></div>}
+        {token && <div className="row"><button className="plain-button" onClick={() => { void load(); setRefreshKey(k => k + 1); }}>Refresh</button><button className="plain-button" onClick={() => { sessionStorage.removeItem("myday_token"); setToken(""); setEntries([]); setImports([]); setError(""); }}>Lock</button></div>}
       </header>
       <section className="hero"><div className="eyebrow">PERSONAL DASHBOARD</div><h1>Make today count<span className="accent">.</span></h1><p>{today}</p></section>
       {!token ? (
@@ -110,9 +113,11 @@ function App() {
           <section className="grid" aria-label="Your day">
             {kinds.map(({ kind: entryKind, label, icon }) => (
               <article className={`card ${entryKind}`} key={entryKind}>
-                <div className="card-head"><span className="icon" aria-hidden="true">{icon}</span><h2>{label}</h2><span className="count">{entries.filter(e => e.kind === entryKind).length}</span></div>
+                <div className="card-head"><span className="icon" aria-hidden="true">{icon}</span><h2>{label}</h2><span className="count">{entries.filter(e => e.kind === entryKind).length + importsFor(entryKind, imports).length}</span></div>
                 <div className="card-body">
-                  {entries.filter(e => e.kind === entryKind).length === 0 ? <p className="empty">Nothing here yet. Add your first {entryKind} below.</p> :
+                  {entryKind === "workout" && <HealthLine items={imports} />}
+                  {importsFor(entryKind, imports).map(i => <ImportedRow item={i} key={`${i.source}|${i.external_id}`} />)}
+                  {entries.filter(e => e.kind === entryKind).length === 0 ? importsFor(entryKind, imports).length > 0 ? null : <p className="empty">Nothing here yet. Add your first {entryKind} below.</p> :
                     entries.filter(e => e.kind === entryKind).map(e => <div className="entry" key={e.id}>
                       <strong>{e.title}</strong>{e.starts_at && <time dateTime={e.starts_at}>{new Date(e.starts_at).toLocaleString()}</time>}
                       {e.details && <p>{e.details}</p>}{e.completed && <span className="done">Completed</span>}

@@ -31,3 +31,6 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: App/MyDayMobile.entitlements
+        INFOPLIST_KEY_NSHealthShareUsageDescription: "MyDay shows your workouts, sleep and daily health totals, and copies them to your private MyDay server."
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "MyDay shows your calendar events alongside your day, and copies them to your private MyDay server."

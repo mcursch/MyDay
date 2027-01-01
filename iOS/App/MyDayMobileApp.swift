@@ -108,7 +108,14 @@ private struct TodayView: View {
                         .font(.footnote).foregroundStyle(.orange)
                 }
                 if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
-                if today.isEmpty {
+                let imported = store.imports.filter { $0.day == Expense.day(from: .now) && $0.kind != "health" }
+                if !imported.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("From your apps").font(.headline)
+                        ForEach(imported) { ImportedRow(item: $0) }
+                    }
+                }
+                if today.isEmpty && imported.isEmpty {
                     ContentUnavailableView("A fresh start", systemImage: "sparkles",
                                            description: Text("Add an event, workout, or journal entry."))
                 } else {
@@ -152,6 +159,14 @@ private struct EntryListView: View {
     let kind: EntryKind
     @State private var showingAdd = false
 
+    /// Upcoming calendar events soonest first; past workouts newest first.
+    private var importedItems: [ImportedItem] {
+        let matching = store.imports.filter { $0.kind == kind.rawValue }
+        guard kind == .event else { return matching.reversed() }
+        let today = Expense.day(from: .now)
+        return matching.filter { $0.day >= today }
+    }
+
     var body: some View {
         List {
             if store.showingCachedData {
@@ -160,7 +175,16 @@ private struct EntryListView: View {
             }
             if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
             let items = store.entries.filter { $0.kind == kind }
-            if items.isEmpty {
+            let imported = importedItems
+            if kind == .workout, let health = store.imports.last(where: { $0.kind == "health" }) {
+                Section("Health · \(health.day)") { HealthSummary(item: health) }
+            }
+            if !imported.isEmpty {
+                Section(kind == .event ? "Calendar" : "From Apple Health") { ForEach(imported) { ImportedRow(item: $0) } }
+            }
+            if items.isEmpty && !imported.isEmpty {
+                EmptyView()
+            } else if items.isEmpty {
                 ContentUnavailableView("No \(kind.title.lowercased()) entries", systemImage: "tray",
                                        description: Text("Tap + to add your first one."))
             } else {
@@ -269,6 +293,7 @@ private struct SettingsView: View {
                 Text("New entries and changes save to the VPS first. The phone keeps a read-only cache for offline viewing; unsent changes are not queued.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
+            ImportSettings(store: store)
             Section("Account") {
                 Button("Change write token", role: .destructive) { store.disconnect() }
             }

@@ -15,11 +15,13 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .store import Store
 
 Kind = Literal["event", "workout", "journal"]
+# Sources a phone may upload. Server-side connectors write through Store instead.
+DeviceSource = Literal["apple_health", "apple_calendar"]
 logger = logging.getLogger("myday.auth")
 
 
@@ -78,6 +80,35 @@ class ExpenseUpdate(BaseModel):
         if value is None:
             raise ValueError("This field cannot be null")
         return value
+
+
+class ImportItem(BaseModel):
+    external_id: str = Field(min_length=1, max_length=400)
+    kind: Literal["event", "workout", "health"]
+    title: str = Field(max_length=500)
+    detail: str = Field(default="", max_length=1000)
+    day: date
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    all_day: bool = False
+    data: dict[str, float] = Field(default_factory=dict, max_length=30)
+
+    @field_validator("starts_at", "ends_at")
+    @classmethod
+    def require_timezone(cls, value):
+        return EntryCreate.require_timezone(value)
+
+
+class ImportSnapshot(BaseModel):
+    first_day: date
+    last_day: date
+    items: list[ImportItem] = Field(max_length=5000)
+
+    @model_validator(mode="after")
+    def items_inside_window(self):
+        if self.first_day > self.last_day or any(not self.first_day <= i.day <= self.last_day for i in self.items):
+            raise ValueError("Every item must fall between first_day and last_day")
+        return self
 
 
 def create_app(
@@ -219,6 +250,21 @@ def create_app(
     def delete_expense(expense_id: str):
         if not store.delete_expense(expense_id):
             raise HTTPException(404, "Expense not found")
+
+    # Imports are deliberately absent from the MCP tools: some providers (Oura, Strava)
+    # forbid giving their API data to AI models, and calendars contain other people's details.
+    @app.get("/api/v1/imports")
+    def get_imports(first_day: date, last_day: date):
+        return store.list_imports(first_day.isoformat(), last_day.isoformat())
+
+    @app.put("/api/v1/imports/{source}", status_code=204)
+    def put_imports(source: DeviceSource, snapshot: ImportSnapshot):
+        body = snapshot.model_dump(mode="json")
+        store.replace_imports(source, body["first_day"], body["last_day"], body["items"])
+
+    @app.delete("/api/v1/imports/{source}", status_code=204)
+    def delete_imports(source: DeviceSource):
+        store.delete_imports(source)
 
     @app.get("/api/v1/today")
     def get_today():

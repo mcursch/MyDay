@@ -98,15 +98,31 @@ jobs:
             archive
           python3 iOS/ci/verify_bundle.py \
             "$RUNNER_TEMP/MyDay.xcarchive/Products/Applications/MyDayMobile.app/Info.plist"
+          # An unsigned archive carries no entitlements, so export would silently drop HealthKit.
+          codesign --force --sign - --entitlements iOS/App/MyDayMobile.entitlements \
+            "$RUNNER_TEMP/MyDay.xcarchive/Products/Applications/MyDayMobile.app"
           cp iOS/ExportOptions-TestFlight.plist "$RUNNER_TEMP/ExportOptions.plist"
           plutil -insert teamID -string "$APPLE_TEAM_ID" "$RUNNER_TEMP/ExportOptions.plist"
           key_path="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/MyDay.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-            -exportPath "$RUNNER_TEMP/MyDayExport" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$key_path" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          export_archive() {
+            xcodebuild -exportArchive \
+              -archivePath "$RUNNER_TEMP/MyDay.xcarchive" \
+              -exportOptionsPlist "$1" \
+              -exportPath "$2" \
+              -allowProvisioningUpdates \
+              -authenticationKeyPath "$key_path" \
+              -authenticationKeyID "$ASC_KEY_ID" \
+              -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          }
+          # Sign to a local file first and refuse to upload if HealthKit access was lost.
+          cp "$RUNNER_TEMP/ExportOptions.plist" "$RUNNER_TEMP/ExportCheck.plist"
+          plutil -replace destination -string export "$RUNNER_TEMP/ExportCheck.plist"
+          export_archive "$RUNNER_TEMP/ExportCheck.plist" "$RUNNER_TEMP/SignedCheck"
+          unzip -q "$RUNNER_TEMP"/SignedCheck/*.ipa -d "$RUNNER_TEMP/SignedApp"
+          codesign -d --entitlements - --xml "$RUNNER_TEMP/SignedApp/Payload/MyDayMobile.app" > "$RUNNER_TEMP/signed.plist"
+          if [[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.healthkit' "$RUNNER_TEMP/signed.plist")" != true ]]; then
+            echo '::error::Signed app lost the HealthKit entitlement. Enable HealthKit on the com.mcursch.MyDayMobile App ID.'
+            exit 1
+          fi
+          export_archive "$RUNNER_TEMP/ExportOptions.plist" "$RUNNER_TEMP/MyDayExport"
           echo 'Upload requested; confirm processing and TestFlight availability in App Store Connect.'

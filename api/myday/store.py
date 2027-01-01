@@ -1,10 +1,15 @@
 """Small, single-user SQLite store for day entries."""
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
+
+
+# Every imported row has an owner so real accounts can be added without reshaping data.
+OWNER = "owner"
 
 
 def utc_now() -> str:
@@ -29,6 +34,14 @@ class Store:
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL
             )""")
             db.execute("CREATE INDEX IF NOT EXISTS expenses_spent_on ON expenses(spent_on)")
+            db.execute("""CREATE TABLE IF NOT EXISTS imports (
+                user_id TEXT NOT NULL, source TEXT NOT NULL, external_id TEXT NOT NULL,
+                kind TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+                day TEXT NOT NULL, starts_at TEXT, ends_at TEXT,
+                all_day INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL DEFAULT '{}',
+                synced_at TEXT NOT NULL, PRIMARY KEY (user_id, source, external_id)
+            )""")
+            db.execute("CREATE INDEX IF NOT EXISTS imports_day ON imports(user_id, day)")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -107,3 +120,24 @@ class Store:
     def delete_expense(self, expense_id):
         with self.connect() as db:
             return db.execute("DELETE FROM expenses WHERE id = ?", (expense_id,)).rowcount > 0
+
+    def replace_imports(self, source, first_day, last_day, items, user_id=OWNER):
+        """Make stored rows for these days match the source exactly, including its deletions."""
+        now = utc_now()
+        with self.connect() as db:
+            db.execute("DELETE FROM imports WHERE user_id = ? AND source = ? AND day BETWEEN ? AND ?",
+                       (user_id, source, first_day, last_day))
+            db.executemany("INSERT OR REPLACE INTO imports VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [
+                (user_id, source, i["external_id"], i["kind"], i["title"], i["detail"], i["day"],
+                 i["starts_at"], i["ends_at"], i["all_day"], json.dumps(i["data"]), now) for i in items])
+
+    def list_imports(self, first_day, last_day, user_id=OWNER):
+        with self.connect() as db:
+            rows = db.execute("""SELECT source, external_id, kind, title, detail, day, starts_at, ends_at, all_day, data, synced_at
+                FROM imports WHERE user_id = ? AND day BETWEEN ? AND ? ORDER BY day, starts_at, external_id""",
+                (user_id, first_day, last_day))
+            return [{**dict(r), "all_day": bool(r["all_day"]), "data": json.loads(r["data"])} for r in rows]
+
+    def delete_imports(self, source, user_id=OWNER):
+        with self.connect() as db:
+            db.execute("DELETE FROM imports WHERE user_id = ? AND source = ?", (user_id, source))
