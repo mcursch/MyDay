@@ -480,7 +480,8 @@ def create_app(
     @app.get("/api/v1/finance")
     def get_finance(first_day: date, last_day: date, user: User):
         """Balances and holdings are current; transactions are limited to the requested days."""
-        return {"accounts": store.list_imports("0001-01-01", "9999-12-31", ("account",), user),
+        return {"portfolio": store.portfolio(user),
+                "accounts": store.list_imports("0001-01-01", "9999-12-31", ("account",), user),
                 "holdings": store.list_imports("0001-01-01", "9999-12-31", ("holding",), user),
                 "transactions": store.list_imports(first_day.isoformat(), last_day.isoformat(), ("transaction",), user)[::-1]}
 

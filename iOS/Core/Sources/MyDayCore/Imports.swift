@@ -95,6 +95,8 @@ public struct Connection: Decodable, Identifiable, Sendable, Equatable {
 }
 
 public struct FinanceSummary: Decodable, Sendable, Equatable {
+    /// Nil until a brokerage has synced.
+    public let portfolio: Portfolio?
     public let accounts: [ImportedItem]
     public let holdings: [ImportedItem]
     public let transactions: [ImportedItem]

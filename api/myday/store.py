@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -61,6 +61,10 @@ class Store:
             db.execute("""CREATE TABLE IF NOT EXISTS lift_maxes (
                 user_id TEXT NOT NULL, lift TEXT NOT NULL, weight REAL, reps INTEGER NOT NULL, unit TEXT NOT NULL,
                 set_at TEXT NOT NULL, PRIMARY KEY (user_id, lift)
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS balances (
+                user_id TEXT NOT NULL, source TEXT NOT NULL, account TEXT NOT NULL, at TEXT NOT NULL,
+                value REAL NOT NULL, currency TEXT NOT NULL, estimated INTEGER NOT NULL, PRIMARY KEY (user_id, source, account, at)
             )""")
             db.execute("""CREATE TABLE IF NOT EXISTS connections (
                 user_id TEXT NOT NULL, provider TEXT NOT NULL, secret TEXT NOT NULL,
@@ -204,6 +208,57 @@ class Store:
     def delete_imports(self, source, user_id=OWNER):
         with self.connect() as db:
             db.execute("DELETE FROM imports WHERE user_id = ? AND source = ?", (user_id, source))
+            db.execute("DELETE FROM balances WHERE user_id = ? AND source = ?", (user_id, source))
+
+    def record_balances(self, source, present, values, history, user_id=OWNER):
+        """Keep account values over time: `values` are known now, `history` is the provider's own daily estimate.
+
+        Both map an account to (value, currency) or [(day, value, currency)]. An account missing from `present` is gone.
+        """
+        now = utc_now()
+        with self.connect() as db:
+            put = lambda account, at, value, currency, estimated: db.execute(
+                "INSERT OR REPLACE INTO balances VALUES (?,?,?,?,?,?,?)", (user_id, source, account, at, value, currency, estimated))
+            # SQLite takes the other columns from the row that holds MAX(at).
+            for row in db.execute("SELECT account, value, currency, MAX(at) FROM balances WHERE user_id = ? AND source = ? GROUP BY account", (user_id, source)).fetchall():
+                if row["account"] not in present and row["value"]:
+                    put(row["account"], now, 0, row["currency"], False)
+            for account, (value, currency) in values.items():
+                put(account, now, value, currency, False)
+            for account, days in history.items():
+                if days:
+                    db.execute("DELETE FROM balances WHERE user_id = ? AND source = ? AND account = ? AND estimated AND at >= ?",
+                               (user_id, source, account, min(d[0] for d in days)))
+                for day, value, currency in days:
+                    put(account, f"{day}T21:00:00Z", value, currency, True)  # About when US markets close.
+            # Hourly detail is only useful for a week. After that, the last value of each day is enough.
+            week_ago = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
+            db.execute("""DELETE FROM balances WHERE user_id = ? AND source = ? AND NOT estimated AND at < ? AND (account, at) NOT IN (
+                SELECT account, MAX(at) FROM balances WHERE user_id = ? AND source = ? AND NOT estimated GROUP BY account, substr(at, 1, 10))""",
+                       (user_id, source, week_ago, user_id, source))
+
+    def portfolio(self, user_id=OWNER):
+        """Total value over time. Estimates fill in only the time before an account was first recorded."""
+        with self.connect() as db:
+            rows = db.execute("SELECT source, account, at, value, currency, estimated FROM balances WHERE user_id = ? ORDER BY at", (user_id,)).fetchall()
+        currencies = [r["currency"] for r in rows]
+        if not rows:
+            return None
+        currency = "USD" if "USD" in currencies else currencies[-1]
+        began = {}
+        for r in rows:
+            if not r["estimated"]:
+                began.setdefault((r["source"], r["account"]), r["at"])
+        latest, totals, estimated = {}, {}, False
+        for r in rows:
+            key = (r["source"], r["account"])
+            if r["currency"] != currency or (r["estimated"] and r["at"] >= began.get(key, "9999")):
+                continue
+            estimated = estimated or bool(r["estimated"])
+            latest[key] = r["value"]
+            totals[r["at"]] = round(sum(latest.values()), 2)
+        return {"currency": currency, "estimated": estimated, "mixed": len(set(currencies)) > 1,
+                "points": [{"t": int(datetime.fromisoformat(at).timestamp()), "v": value} for at, value in totals.items()]}
 
     def list_connections(self, user_id=OWNER):
         with self.connect() as db:

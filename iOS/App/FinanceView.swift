@@ -18,12 +18,12 @@ struct FinanceView: View {
                     .font(.footnote).foregroundStyle(.orange)
             }
             if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
+            InvestmentsSection(store: store)
             if store.expenses.isEmpty {
-                ContentUnavailableView("No expenses", systemImage: "dollarsign.circle",
-                                       description: Text("Tap + to add your first one."))
+                Section("Expenses") { Text("No expenses yet. Tap + to add one.").foregroundStyle(.secondary) }
             } else {
-                Section { LabeledContent("This month", value: Expense.currency(monthTotal)).font(.headline) }
-                Section {
+                Section("Expenses") {
+                    LabeledContent("This month", value: Expense.currency(monthTotal)).font(.headline)
                     ForEach(store.expenses) { expense in
                         Button { editing = expense } label: { ExpenseRow(expense: expense) }
                             .buttonStyle(.plain)
@@ -34,7 +34,7 @@ struct FinanceView: View {
                     }
                 }
             }
-            if let finance = store.finance { AccountSections(finance: finance) }
+            if let finance = store.finance { BankActivity(finance: finance) }
         }
         .navigationTitle("Finance")
         .toolbar {
@@ -45,7 +45,8 @@ struct FinanceView: View {
         }
         .sheet(isPresented: $showingAdd) { ExpenseSheet(store: store, expense: nil) }
         .sheet(item: $editing) { ExpenseSheet(store: store, expense: $0) }
-        .refreshable { await store.refresh() }
+        .refreshable { await store.refresh(); await store.loadConnections() }
+        .task { await store.loadConnections() }
     }
 }
 

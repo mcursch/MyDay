@@ -109,14 +109,16 @@ struct ServerConnections: View {
     }
 }
 
-struct AccountSections: View {
-    let finance: FinanceSummary
+private func money(_ amount: Double?, _ code: String) -> String {
+    amount.map { $0.formatted(.currency(code: code.isEmpty ? "USD" : code)) } ?? "—"
+}
 
-    private func money(_ amount: Double?, _ code: String) -> String {
-        amount.map { $0.formatted(.currency(code: code.isEmpty ? "USD" : code)) } ?? "—"
-    }
+private struct MoneyRow: View {
+    let title: String, detail: String, value: String
 
-    private func row(_ title: String, _ detail: String, _ value: String) -> some View {
+    init(_ title: String, _ detail: String, _ value: String) { (self.title, self.detail, self.value) = (title, detail, value) }
+
+    var body: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -126,22 +128,33 @@ struct AccountSections: View {
             Text(value).monospacedDigit()
         }
     }
+}
+
+struct AccountSections: View {
+    let finance: FinanceSummary
 
     var body: some View {
         if !finance.accounts.isEmpty {
-            Section("Accounts") { ForEach(finance.accounts) { row($0.title, "", money($0.data["value"], $0.detail)) } }
+            Section("Accounts") { ForEach(finance.accounts) { MoneyRow($0.title, "", money($0.data["value"], $0.detail)) } }
         }
         if !finance.holdings.isEmpty {
             Section("Holdings") {
                 ForEach(finance.holdings) { item in
-                    row(item.title, item.detail, (item.data["units"] ?? 0).formatted(.number.precision(.fractionLength(0...6)))
+                    MoneyRow(item.title, item.detail, (item.data["units"] ?? 0).formatted(.number.precision(.fractionLength(0...6)))
                         + (item.data["price"].map { " @ " + $0.formatted(.number.precision(.fractionLength(2...4))) } ?? ""))
                 }
             }
         }
+    }
+}
+
+struct BankActivity: View {
+    let finance: FinanceSummary
+
+    var body: some View {
         if !finance.transactions.isEmpty {
             Section("Bank activity · 30 days") {
-                ForEach(finance.transactions) { row($0.title, $0.day + " · " + $0.detail, money($0.data["amount"].map { -$0 }, "USD")) }
+                ForEach(finance.transactions) { MoneyRow($0.title, $0.day + " · " + $0.detail, money($0.data["amount"].map { -$0 }, "USD")) }
             }
         }
     }

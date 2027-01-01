@@ -109,6 +109,8 @@ def test_snaptrade_signs_requests_and_stays_read_only(tmp_path):
         if request.url.path == "/accounts/all":
             base = {"kind": "investment", "status": "open", "display_name": "Robinhood", "net_value": {"amount": 1234.5, "currency": "USD"}}
             return httpx.Response(200, json={"results": [{**base, "id": "a1"}, {**base, "id": "a2", "status": "closed"}]})
+        if request.url.path == "/accounts/a1/balanceHistory":
+            return httpx.Response(403, json={"detail": "Feature not enabled"})
         assert request.url.path == "/accounts/a1/positions/all"
         return httpx.Response(200, json={"results": [{"instrument": {"kind": "stock", "symbol": "AAPL", "description": None}, "units": "2.5", "price": None, "currency": "USD"}]})
 
@@ -122,6 +124,37 @@ def test_snaptrade_signs_requests_and_stays_read_only(tmp_path):
         assert [(h["title"], h["data"]) for h in finance["holdings"]] == [("AAPL", {"units": 2.5})]
         # Older iPhone builds show every unknown kind, so finance rows must not appear here.
         assert c.get("/api/v1/imports", headers=READ, params=WINDOW).json() == []
+
+
+def test_portfolio_history(tmp_path):
+    days = lambda n: (datetime.now(timezone.utc) - timedelta(days=n)).date().isoformat()
+    now = {"accounts": {"a1": 1200}, "history": [{"date": days(40), "total_value": "1000"}, {"date": days(1), "total_value": "1100.50"}, {"date": days(-1), "total_value": "9999"}]}
+
+    def handler(request):
+        if request.url.path == "/accounts/all":
+            return httpx.Response(200, json={"results": [{"id": i, "kind": "investment", "status": "open", "display_name": i, "net_value": {"amount": v, "currency": "USD"}} for i, v in now["accounts"].items()]})
+        if request.url.path == "/accounts/a1/balanceHistory":
+            return httpx.Response(200, json={"history": now["history"], "currency": "USD"})
+        return httpx.Response(200, json={"results": [], "history": []})
+
+    client, links = app(tmp_path, handler)
+    with client as c:
+        portfolio = lambda: c.get("/api/v1/finance", headers=READ, params=WINDOW).json()["portfolio"]
+        values = lambda: [p["v"] for p in portfolio()["points"]]
+        assert portfolio() is None
+        # No start: the account was already linked on SnapTrade's site.
+        sync = lambda: c.post("/api/v1/connections/snaptrade/sync", headers=WRITE).status_code
+        assert sync() == 204
+        assert values() == [1000, 1100.5, 1200] and portfolio()["estimated"] and not portfolio()["mixed"]
+        now["accounts"] = {"a1": 1250, "a2": 50}
+        assert sync() == 204 and values() == [1000, 1100.5, 1200, 1300]
+        now["accounts"] = {"a1": 1250}
+        assert sync() == 204 and values()[-1] == 1250, "a closed account stops counting"
+        # Old hourly values shrink to one a day.
+        with links.store.connect() as db:
+            db.executemany("INSERT INTO balances VALUES ('owner','snaptrade','a1',?,?,'USD',0)", [(f"{days(20)}T10:00:00Z", 1), (f"{days(20)}T11:00:00Z", 2)])
+        assert sync() == 204 and values()[:2] == [1000, 2]
+        assert c.delete("/api/v1/connections/snaptrade", headers=WRITE).status_code == 204 and portfolio() is None
 
 
 def test_plaid_finishes_link_and_applies_changes(tmp_path):

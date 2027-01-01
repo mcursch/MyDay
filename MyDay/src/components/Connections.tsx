@@ -50,7 +50,7 @@ function Connections({ refreshKey, onChange }: { refreshKey: number; onChange: (
             <div><strong>{i.title}</strong><p>{!i.configured ? "Needs developer keys on the server" : !i.connected ? "Not connected"
               : i.error ?? (i.last_sync ? `Synced ${new Date(i.last_sync).toLocaleString()}` : "Finish signing in, then sync")}</p></div>
             {i.configured && <button className="plain-button" disabled={busy !== ""} onClick={() => void act(i, "/start", "POST")}>{!i.connected ? "Connect" : i.provider === "oura" ? "Reconnect" : "Add account"}</button>}
-            {i.connected && <button className="plain-button" disabled={busy !== ""} onClick={() => void act(i, "/sync", "POST")}>{busy === i.provider ? "Working…" : "Sync"}</button>}
+            {i.configured && (i.connected || i.provider === "snaptrade") && <button className="plain-button" disabled={busy !== ""} onClick={() => void act(i, "/sync", "POST")}>{busy === i.provider ? "Working…" : "Sync"}</button>}
             {i.connected && <button className="plain-button" disabled={busy !== ""} onClick={() => { if (window.confirm(`Disconnect ${i.title} and delete its data from MyDay?`)) void act(i, "", "DELETE"); }}>Disconnect</button>}
           </div>
         ))}

@@ -158,7 +158,7 @@ class SnapTrade(Connector):
         return self.signed("POST", "/snapTrade/login", {"connectionType": "read"})["redirectURI"], secret
 
     def sync(self, secret, save, store, user_id):
-        today, items = date.today().isoformat(), []
+        today, items, present, values, history = date.today().isoformat(), [], set(), {}, {}
         for account in self.signed("GET", "/accounts/all")["results"]:
             if account["status"] in ("closed", "archived"):
                 continue
@@ -166,12 +166,26 @@ class SnapTrade(Connector):
             items.append(item(account["id"], "account", name, today, detail=worth.get("currency") or "", value=worth.get("amount")))
             if account["kind"] != "investment":
                 continue
+            present.add(account["id"])
+            if worth.get("amount") is not None:
+                values[account["id"]] = (float(worth["amount"]), worth.get("currency") or "USD")
+            history[account["id"]] = self.history(account["id"])
             for n, position in enumerate(self.signed("GET", f"/accounts/{account['id']}/positions/all")["results"]):
                 instrument = position["instrument"]
                 symbol = instrument.get("symbol") or instrument.get("code") or "Unknown"
                 items.append(item(f"{account['id']}|{n}", "holding", symbol, today, units=position.get("units"), price=position.get("price"),
                                   detail=" · ".join(filter(None, [instrument.get("description"), name, position.get("currency")]))))
         store.replace_imports("snaptrade", "0001-01-01", "9999-12-31", items, user_id)
+        store.record_balances("snaptrade", present, values, history, user_id)
+
+    def history(self, account_id):
+        """Up to a year of estimates. An optional, experimental add-on, so balances must sync without it."""
+        try:
+            reply = self.signed("GET", f"/accounts/{account_id}/balanceHistory")
+            return [(date.fromisoformat(p["date"]).isoformat(), float(p["total_value"]), reply.get("currency") or "USD") for p in reply["history"]]
+        except (ConnectorError, KeyError, TypeError, ValueError) as problem:
+            logger.info("No balance history: %s", type(problem).__name__)
+            return []
 
 
 class Plaid(Connector):
@@ -289,6 +303,10 @@ class Connections:
         with self.locks[name]:
             try:
                 provider, secret = self._provider(name, user_id), self._load(name, user_id)
+                if secret is None and name == "snaptrade":
+                    # Its key already reaches accounts that were linked on SnapTrade's own site.
+                    secret = {"user": user_id}
+                    self._save(name, secret, user_id)
                 if secret is None:
                     raise ConnectorError("Not connected")
                 provider.sync(secret, lambda s: self._save(name, s, user_id), self.store, user_id)

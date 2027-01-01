@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { send } from "../api";
 import { dayOffset, ImportedItem } from "./Imported";
+import Portfolio, { PortfolioData } from "./Portfolio";
 
-type Summary = { accounts: ImportedItem[]; holdings: ImportedItem[]; transactions: ImportedItem[] };
+type Summary = { portfolio: PortfolioData | null; accounts: ImportedItem[]; holdings: ImportedItem[]; transactions: ImportedItem[] };
 
 function money(amount: number, currency = "USD") {
   try { return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amount); } catch { return amount.toFixed(2); }
@@ -28,6 +29,7 @@ function Accounts({ refreshKey }: { refreshKey: number }) {
   return (
     <section className="card finance" aria-label="Accounts">
       <div className="card-head"><span className="icon" aria-hidden="true">◫</span><h2>Accounts</h2></div>
+      {data.portfolio && data.portfolio.points.length > 0 && <Portfolio data={data.portfolio} />}
       <div className="card-body">
         {data.accounts.map(i => row({ ...i, detail: "" }, i.data.value === undefined ? "—" : money(i.data.value, i.detail || "USD")))}
         {data.holdings.map(i => row(i, `${(i.data.units ?? 0).toLocaleString(undefined, { maximumFractionDigits: 6 })}${i.data.price === undefined ? "" : ` @ ${i.data.price.toLocaleString(undefined, { maximumFractionDigits: 4 })}`}`))}
