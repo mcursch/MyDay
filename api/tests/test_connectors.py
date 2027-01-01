@@ -108,7 +108,7 @@ def test_snaptrade_signs_requests_and_stays_read_only(tmp_path):
             return httpx.Response(200, json={"redirectURI": "https://app.snaptrade.com/x"})
         if request.url.path == "/accounts/all":
             base = {"kind": "investment", "status": "open", "display_name": "Robinhood", "net_value": {"amount": 1234.5, "currency": "USD"}}
-            return httpx.Response(200, json={"results": [{**base, "id": "a1"}, {**base, "id": "a2", "status": "closed"}]})
+            return httpx.Response(200, json={"results": [{**base, "id": "a1"}, {**base, "id": "a2", "status": "closed"}, {**base, "id": "a3", "is_paper": True}]})
         if request.url.path == "/accounts/a1/balanceHistory":
             return httpx.Response(403, json={"detail": "Feature not enabled"})
         assert request.url.path == "/accounts/a1/positions/all"
@@ -132,7 +132,7 @@ def test_portfolio_history(tmp_path):
 
     def handler(request):
         if request.url.path == "/accounts/all":
-            return httpx.Response(200, json={"results": [{"id": i, "kind": "investment", "status": "open", "display_name": i, "net_value": {"amount": v, "currency": "USD"}} for i, v in now["accounts"].items()]})
+            return httpx.Response(200, json={"results": [{"id": i, "kind": "investment", "display_name": i, "net_value": {"amount": v, "currency": "USD"}} for i, v in now["accounts"].items()]})
         if request.url.path == "/accounts/a1/balanceHistory":
             return httpx.Response(200, json={"history": now["history"], "currency": "USD"})
         return httpx.Response(200, json={"results": [], "history": []})
@@ -155,6 +155,16 @@ def test_portfolio_history(tmp_path):
             db.executemany("INSERT INTO balances VALUES ('owner','snaptrade','a1',?,?,'USD',0)", [(f"{days(20)}T10:00:00Z", 1), (f"{days(20)}T11:00:00Z", 2)])
         assert sync() == 204 and values()[:2] == [1000, 2]
         assert c.delete("/api/v1/connections/snaptrade", headers=WRITE).status_code == 204 and portfolio() is None
+
+
+def test_snaptrade_problems_are_explained(tmp_path):
+    reply = {"code": 401}
+    client, _ = app(tmp_path, lambda request: httpx.Response(reply["code"], json={"detail": "secret detail"}))
+    with client as c:
+        sync = lambda: c.post("/api/v1/connections/snaptrade/sync", headers=WRITE).json()["detail"]
+        assert "SNAPTRADE_CONSUMER_KEY" in sync()
+        reply["code"] = 503
+        assert "sync again in a few minutes" in sync()
 
 
 def test_plaid_finishes_link_and_applies_changes(tmp_path):

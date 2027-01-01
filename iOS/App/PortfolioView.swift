@@ -62,7 +62,7 @@ struct InvestmentsSection: View {
 
     private func status(_ item: Connection) -> String {
         if !item.configured { return "Your server doesn’t have its SnapTrade keys yet. Add them to its .env file, then restart MyDay." }
-        if item.connected, item.lastSync != nil, item.error == nil { return "SnapTrade is connected, but it has no investment accounts yet." }
+        if item.connected, item.lastSync != nil, item.error == nil { return "SnapTrade is connected, but it hasn’t sent an account value yet. Right after linking, wait a few minutes and sync again." }
         return "MyDay can read your balances and holdings. It can’t trade."
     }
 }

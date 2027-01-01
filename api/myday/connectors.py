@@ -25,6 +25,8 @@ from .store import OWNER, Store, utc_now
 
 logger = logging.getLogger("myday.connectors")
 STATE_TTL = 600
+# It logs full request addresses, and some providers take tokens there.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class ConnectorError(Exception):
@@ -44,6 +46,7 @@ def as_utc(value: str) -> str:
 class Connector:
     title = ""
     required: tuple[str, ...] = ()
+    hints = {401: "reconnect it", 403: "access refused; check your membership or plan", 429: "rate limited; try later"}
 
     def __init__(self, env: Mapping[str, str], http: httpx.Client, public_host: str):
         self.env, self.http, self.public_host = env, http, public_host
@@ -54,8 +57,7 @@ class Connector:
         except httpx.HTTPError:
             raise ConnectorError(f"Could not reach {self.title}") from None
         if response.status_code >= 400:
-            hint = {401: "reconnect it", 403: "access refused; check your membership or plan", 429: "rate limited; try later"}
-            raise ConnectorError(f"{self.title} returned HTTP {response.status_code}: {hint.get(response.status_code, 'request failed')}")
+            raise ConnectorError(f"{self.title} returned HTTP {response.status_code}: {self.hints.get(response.status_code, 'request failed')}")
         return response.json() if response.content else {}
 
     def start(self, secret: dict, state: str) -> tuple[str, dict]:
@@ -146,6 +148,8 @@ class SnapTrade(Connector):
     """Uses a Personal key, which may only ever reach its owner's brokerages. Connections are read-only."""
     title = "Brokerage (SnapTrade)"
     required = ("SNAPTRADE_CLIENT_ID", "SNAPTRADE_CONSUMER_KEY")
+    hints = {**Connector.hints, 401: "check SNAPTRADE_CLIENT_ID and SNAPTRADE_CONSUMER_KEY on the server, and that it is a Personal key",
+             503: "it is still loading your accounts; sync again in a few minutes"}
     api = "https://api.snaptrade.com"
 
     def signed(self, method, path, body=None):
@@ -160,7 +164,8 @@ class SnapTrade(Connector):
     def sync(self, secret, save, store, user_id):
         today, items, present, values, history = date.today().isoformat(), [], set(), {}, {}
         for account in self.signed("GET", "/accounts/all")["results"]:
-            if account["status"] in ("closed", "archived"):
+            # SnapTrade leaves the status out when the brokerage does not report one.
+            if account.get("status") in ("closed", "archived") or account.get("is_paper"):
                 continue
             name, worth = account.get("display_name") or "Account", account.get("net_value") or {}
             items.append(item(account["id"], "account", name, today, detail=worth.get("currency") or "", value=worth.get("amount")))
