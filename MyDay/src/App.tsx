@@ -4,6 +4,8 @@ import Connections from "./components/Connections";
 import Finance from "./components/Finance";
 import { HealthLine, ImportedItem, ImportedRow, importsFor, loadImports } from "./components/Imported";
 import SignIn, { PasswordForm } from "./components/SignIn";
+import WorkoutForm from "./components/WorkoutForm";
+import { Exercise, summary } from "./workouts";
 import { send, SIGNED_OUT } from "./api";
 import "./App.css";
 
@@ -16,6 +18,7 @@ type Entry = {
   starts_at: string | null;
   completed: boolean;
   created_at: string;
+  exercises?: Exercise[];
 };
 const kinds: { kind: Kind; label: string; icon: string }[] = [
   { kind: "event", label: "Events", icon: "◷" },
@@ -34,6 +37,7 @@ function App() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [imports, setImports] = useState<ImportedItem[]>([]);
+  const [logging, setLogging] = useState<Entry | "new" | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const load = useCallback(async () => {
@@ -72,10 +76,22 @@ function App() {
   useEffect(() => {
     sessionStorage.removeItem("myday_token"); // Left over from before accounts existed.
     void checkSession();
-    const signedOut = () => { setAuth("out"); setEntries([]); setImports([]); setError(""); };
+    const signedOut = () => { setAuth("out"); setLogging(null); setEntries([]); setImports([]); setError(""); };
     window.addEventListener(SIGNED_OUT, signedOut);
     return () => window.removeEventListener(SIGNED_OUT, signedOut);
   }, [checkSession]);
+
+  async function removeWorkout(entry: Entry) {
+    if (!window.confirm(`Delete "${entry.title}"?`)) return;
+    try {
+      const response = await send(`/api/v1/entries/${entry.id}`, "DELETE");
+      if (!response.ok && response.status !== 404) throw new Error();
+      if (logging !== "new" && logging?.id === entry.id) setLogging(null);
+      await load();
+    } catch {
+      setError("Could not delete the workout");
+    }
+  }
 
   async function signOut() {
     try {
@@ -132,24 +148,27 @@ function App() {
           <section className="grid" aria-label="Your day">
             {kinds.map(({ kind: entryKind, label, icon }) => (
               <article className={`card ${entryKind}`} key={entryKind}>
-                <div className="card-head"><span className="icon" aria-hidden="true">{icon}</span><h2>{label}</h2><span className="count">{entries.filter(e => e.kind === entryKind).length + importsFor(entryKind, imports).length}</span></div>
+                <div className="card-head"><span className="icon" aria-hidden="true">{icon}</span><h2>{label}</h2><span className="count">{entries.filter(e => e.kind === entryKind).length + importsFor(entryKind, imports).length}</span>{entryKind === "workout" && <button className="plain-button push" onClick={() => setLogging("new")}>Log workout</button>}</div>
                 <div className="card-body">
                   {entryKind === "workout" && <HealthLine items={imports} />}
                   {importsFor(entryKind, imports).map(i => <ImportedRow item={i} key={`${i.source}|${i.external_id}`} />)}
-                  {entries.filter(e => e.kind === entryKind).length === 0 ? importsFor(entryKind, imports).length > 0 ? null : <p className="empty">Nothing here yet. Add your first {entryKind} below.</p> :
+                  {entries.filter(e => e.kind === entryKind).length === 0 ? importsFor(entryKind, imports).length > 0 ? null : <p className="empty">Nothing here yet. {entryKind === "workout" ? "Log your first workout." : `Add your first ${entryKind} below.`}</p> :
                     entries.filter(e => e.kind === entryKind).map(e => <div className="entry" key={e.id}>
                       <strong>{e.title}</strong>{e.starts_at && <time dateTime={e.starts_at}>{new Date(e.starts_at).toLocaleString()}</time>}
                       {e.details && <p>{e.details}</p>}{e.completed && <span className="done">Completed</span>}
+                      {e.exercises && e.exercises.length > 0 && <ul className="sets">{e.exercises.map((x, n) => <li key={n}><b>{x.name}</b> {summary(x)}</li>)}</ul>}
+                      {entryKind === "workout" && <div className="entry-actions"><button className="plain-button" aria-label={`Edit ${e.title}`} onClick={() => setLogging(e)}>Edit</button><button className="plain-button" aria-label={`Delete ${e.title}`} onClick={() => void removeWorkout(e)}>Delete</button></div>}
                     </div>)}
                 </div>
               </article>
             ))}
           </section>
+          {logging && <WorkoutForm key={logging === "new" ? "new" : logging.id} workout={logging === "new" ? null : logging} history={entries.filter(e => e.kind === "workout")} onClose={() => setLogging(null)} onSaved={() => { setLogging(null); void load(); }} />}
           <Finance refreshKey={refreshKey} />
           <Accounts refreshKey={refreshKey} />
-          <section className="card add-card"><div><div className="eyebrow">CAPTURE THE MOMENT</div><h2>Add to your day</h2><p>Events, workouts, and notes—all in one place.</p></div>
+          <section className="card add-card"><div><div className="eyebrow">CAPTURE THE MOMENT</div><h2>Add to your day</h2><p>Events and journal notes, all in one place.</p></div>
             <form onSubmit={addEntry} className="add-form">
-              <label>Type<select value={kind} onChange={e => setKind(e.target.value as Kind)}><option value="event">Event</option><option value="workout">Workout</option><option value="journal">Journal</option></select></label>
+              <label>Type<select value={kind} onChange={e => setKind(e.target.value as Kind)}><option value="event">Event</option><option value="journal">Journal</option></select></label>
               <label>Title<input maxLength={200} value={title} onChange={e => setTitle(e.target.value)} placeholder="What’s on your mind?" required /></label>
               {kind !== "journal" && <label>When<input type="datetime-local" value={startsAt} onChange={e => setStartsAt(e.target.value)} /></label>}
               <label className="wide">Details<textarea maxLength={10000} value={details} onChange={e => setDetails(e.target.value)} placeholder="A little more context…" rows={3} /></label>

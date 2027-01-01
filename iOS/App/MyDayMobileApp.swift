@@ -82,6 +82,7 @@ private struct TodayView: View {
     @ObservedObject var store: MyDayStore
     @State private var showingAdd = false
     @State private var showingSettings = false
+    @State private var loggingWorkout = false
 
     private var today: [Entry] {
         store.entries.filter { entry in
@@ -147,11 +148,15 @@ private struct TodayView: View {
                     .accessibilityLabel("Settings")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showingAdd = true } label: { Image(systemName: "plus") }
+                Menu {
+                    Button("Log workout", systemImage: "figure.run") { loggingWorkout = true }
+                    Button("Event or journal", systemImage: "square.and.pencil") { showingAdd = true }
+                } label: { Image(systemName: "plus") }
                     .accessibilityLabel("Add entry")
             }
         }
         .sheet(isPresented: $showingAdd) { AddEntrySheet(store: store, initialKind: .event) }
+        .sheet(isPresented: $loggingWorkout) { WorkoutEditor(store: store, entry: nil) }
         .sheet(isPresented: $showingSettings) { NavigationStack { SettingsView(store: store) } }
         .refreshable { await store.refresh() }
     }
@@ -204,7 +209,9 @@ private struct EntryListView: View {
                     .accessibilityLabel("Add \(kind.title.lowercased())")
             }
         }
-        .sheet(isPresented: $showingAdd) { AddEntrySheet(store: store, initialKind: kind) }
+        .sheet(isPresented: $showingAdd) {
+            if kind == .workout { WorkoutEditor(store: store, entry: nil) } else { AddEntrySheet(store: store, initialKind: kind) }
+        }
         .refreshable { await store.refresh() }
     }
 }
@@ -212,6 +219,7 @@ private struct EntryListView: View {
 private struct EntryCard: View {
     @ObservedObject var store: MyDayStore
     let entry: Entry
+    @State private var editing = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -220,6 +228,7 @@ private struct EntryCard: View {
                     .font(.title2)
                     .foregroundStyle(entry.completed ? Color.green : Color.secondary)
             }
+            .buttonStyle(.borderless)
             .accessibilityLabel(entry.completed ? "Mark incomplete" : "Mark complete")
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.title).font(.headline)
@@ -231,9 +240,19 @@ private struct EntryCard: View {
                 if !entry.details.isEmpty {
                     Text(entry.details).font(.subheadline).foregroundStyle(.secondary)
                 }
+                ForEach(Array((entry.exercises ?? []).enumerated()), id: \.offset) { _, exercise in
+                    (Text(exercise.name).foregroundStyle(.primary) + Text("  " + exercise.summary).foregroundStyle(.secondary))
+                        .font(.subheadline)
+                }
             }
             Spacer(minLength: 0)
+            if entry.kind == .workout {
+                Button { editing = true } label: { Image(systemName: "pencil") }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Edit \(entry.title)")
+            }
         }
+        .sheet(isPresented: $editing) { WorkoutEditor(store: store, entry: entry) }
         .padding(.vertical, 5)
     }
 }
@@ -253,7 +272,7 @@ private struct AddEntrySheet: View {
         NavigationStack {
             Form {
                 Picker("Type", selection: $kind) {
-                    ForEach(EntryKind.allCases) { kind in Text(kind.title).tag(kind) }
+                    ForEach([EntryKind.event, .journal]) { kind in Text(kind.title).tag(kind) }
                 }
                 TextField("Title", text: $title)
                 Section("Details") { TextEditor(text: $details).frame(minHeight: 100) }

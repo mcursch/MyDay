@@ -86,11 +86,14 @@ final class MyDayStore: ObservableObject {
     }
 
     /// A failed POST leaves the draft open for retry; it is never claimed as saved locally.
-    func add(_ draft: EntryDraft) async -> Bool {
+    func add(_ draft: EntryDraft, replacing id: String? = nil) async -> Bool {
         do {
-            let created = try await client().create(draft)
+            let created = try await client().create(draft, replacing: id)
             entries.removeAll { $0.id == created.id }
-            entries.insert(created, at: 0)
+            // Same newest-first order as the server, so "last time" finds the right workout.
+            let when = created.date ?? created.createdDate ?? .now
+            let position = entries.firstIndex { ($0.date ?? $0.createdDate ?? .distantPast) <= when }
+            entries.insert(created, at: position ?? entries.endIndex)
             showingCachedData = false
             errorMessage = nil
             cacheSnapshot()

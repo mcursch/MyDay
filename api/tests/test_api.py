@@ -152,3 +152,28 @@ def test_import_snapshots_replace_their_window_and_stay_out_of_mcp(tmp_path):
         assert sorted(ids()) == ["meeting", "old"]
         assert c.delete(f"{url}/apple_health", headers=WRITE).status_code == 204
         assert ids() == ["meeting"]
+
+
+def test_workout_exercises(tmp_path):
+    url = "/api/v1/entries"
+    bench = {"name": "Bench press", "type": "strength", "unit": "lb", "sets": [{"reps": 10, "weight": 135}, {"reps": 8, "weight": 137.5}]}
+    run = {"name": "Run", "type": "cardio", "unit": "mi", "sets": [{"seconds": 1800, "distance": 3.1}]}
+    full = lambda **s: {"reps": None, "weight": None, "seconds": None, "distance": None, **s}
+    with client(tmp_path) as c:
+        add = lambda **body: c.post(url, headers=WRITE, json={"kind": "workout", "title": "Push", **body})
+        created = add(exercises=[bench, run])
+        assert created.status_code == 201, created.text
+        workout = created.json()
+        assert workout["exercises"][0]["sets"] == [full(reps=10, weight=135), full(reps=8, weight=137.5)]
+        assert add().json()["exercises"] == []
+        for bad in ({"sets": []}, {"sets": [{"weight": 5}]}, {"unit": "mi"}, {"type": "timed"}, {"name": ""}, {"sets": [{"reps": 0}]}):
+            assert add(exercises=[{**bench, **bad}]).status_code == 422, bad
+        event = c.post(url, headers=WRITE, json={"kind": "event", "title": "E"}).json()
+        assert add(kind="event", exercises=[bench]).status_code == 422
+        patch = lambda entry, **body: c.patch(f"{url}/{entry['id']}", headers=WRITE, json=body)
+        assert patch(event, exercises=[bench]).status_code == 422
+        assert patch(workout, exercises=None).status_code == 422
+        assert patch(workout, completed=True).json()["exercises"] == workout["exercises"]
+        assert patch(workout, exercises=[run], title="Cardio").json()["exercises"] == [{**run, "sets": [full(seconds=1800, distance=3.1)]}]
+    with client(tmp_path) as c:
+        assert c.get(f"{url}/{workout['id']}", headers=READ).json()["exercises"][0]["name"] == "Run"

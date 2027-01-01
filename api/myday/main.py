@@ -34,11 +34,41 @@ PUBLIC_API = ("/api/v1/auth/session", "/api/v1/auth/login", "/api/v1/auth/setup"
 logger = logging.getLogger("myday.auth")
 
 
+class ExerciseSet(BaseModel):
+    reps: int | None = Field(default=None, ge=1, le=1000)
+    weight: float | None = Field(default=None, ge=0, le=5000)
+    seconds: int | None = Field(default=None, ge=1, le=172_800)
+    distance: float | None = Field(default=None, gt=0, le=1000)
+
+
+class Exercise(BaseModel):
+    """Strength sets need reps (weight is optional for bodyweight); timed and cardio sets need seconds."""
+    name: str = Field(min_length=1, max_length=100)
+    type: Literal["strength", "timed", "cardio"]
+    unit: Literal["lb", "kg", "mi", "km"]
+    sets: list[ExerciseSet] = Field(min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def sets_match_type(self):
+        if self.unit not in (("mi", "km") if self.type == "cardio" else ("lb", "kg")):
+            raise ValueError("Cardio uses mi or km; other exercises use lb or kg")
+        if any((s.reps if self.type == "strength" else s.seconds) is None for s in self.sets):
+            raise ValueError("Strength sets need reps; timed and cardio sets need seconds")
+        return self
+
+
 class EntryCreate(BaseModel):
     kind: Kind
     title: str = Field(min_length=1, max_length=200)
     details: str = Field(default="", max_length=10000)
     starts_at: datetime | None = None
+    exercises: list[Exercise] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def only_workouts_have_exercises(self):
+        if self.exercises and self.kind != "workout":
+            raise ValueError("Only workouts can have exercises")
+        return self
 
     @field_validator("starts_at")
     @classmethod
@@ -53,13 +83,14 @@ class EntryUpdate(BaseModel):
     details: str | None = Field(default=None, max_length=10000)
     starts_at: datetime | None = None
     completed: bool | None = None
+    exercises: list[Exercise] | None = Field(default=None, max_length=50)
 
     @field_validator("starts_at")
     @classmethod
     def require_timezone(cls, value):
         return EntryCreate.require_timezone(value)
 
-    @field_validator("title", "details", "completed")
+    @field_validator("title", "details", "completed", "exercises")
     @classmethod
     def non_null_fields(cls, value):
         if value is None:
@@ -344,6 +375,12 @@ def create_app(
     @app.patch("/api/v1/entries/{entry_id}")
     def update_entry(entry_id: str, entry: EntryUpdate, user: User):
         payload = entry.model_dump(mode="json", exclude_unset=True)
+        if "exercises" in payload:
+            # Keep every set field present even when the client omitted the empty ones.
+            payload["exercises"] = [e.model_dump(mode="json") for e in entry.exercises]
+            existing = store.get(entry_id, user)
+            if existing and existing["kind"] != "workout" and payload["exercises"]:
+                raise HTTPException(422, "Only workouts can have exercises")
         result = store.update(entry_id, payload, user)
         if not result:
             raise HTTPException(404, "Entry not found")

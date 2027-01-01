@@ -18,6 +18,8 @@ public struct Entry: Codable, Identifiable, Sendable, Equatable {
     public let completed: Bool
     public let createdAt: String
     public let updatedAt: String
+    /// Missing in caches written by earlier versions.
+    public var exercises: [Exercise]?
 
     public var date: Date? { startsAt.flatMap(Self.parseDate) }
     public var createdDate: Date? { Self.parseDate(createdAt) }
@@ -26,13 +28,13 @@ public struct Entry: Codable, Identifiable, Sendable, Equatable {
         let timestamp = ISO8601DateFormatter().string(from: now)
         return Entry(id: UUID().uuidString, kind: draft.kind, title: draft.title,
                      details: draft.details, startsAt: draft.startsAt, completed: false,
-                     createdAt: timestamp, updatedAt: timestamp)
+                     createdAt: timestamp, updatedAt: timestamp, exercises: draft.exercises)
     }
 
     public func withCompleted(_ value: Bool, now: Date = Date()) -> Entry {
         Entry(id: id, kind: kind, title: title, details: details, startsAt: startsAt,
               completed: value, createdAt: createdAt,
-              updatedAt: ISO8601DateFormatter().string(from: now))
+              updatedAt: ISO8601DateFormatter().string(from: now), exercises: exercises)
     }
 
     public static func date(from value: String) -> Date? { parseDate(value) }
@@ -49,8 +51,10 @@ public struct EntryDraft: Encodable, Sendable {
     public var title: String
     public var details: String
     public var startsAt: String?
+    public var exercises: [Exercise]
 
-    public init(kind: EntryKind, title: String, details: String = "", date: Date? = nil) {
+    public init(kind: EntryKind, title: String, details: String = "", date: Date? = nil, exercises: [Exercise] = []) {
+        self.exercises = exercises
         self.kind = kind
         self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         self.details = details
@@ -147,12 +151,13 @@ public struct MyDayClient: Sendable {
         guard try decoder.decode(Access.self, from: data).canWrite else { throw MyDayError.readOnlyToken }
     }
 
-    public func create(_ draft: EntryDraft) async throws -> Entry {
+    /// Creates an entry, or updates the one with `id` when given.
+    public func create(_ draft: EntryDraft, replacing id: String? = nil) async throws -> Entry {
         guard !draft.title.isEmpty else { throw MyDayError.emptyTitle }
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         let payload = try encoder.encode(draft)
-        let data = try await send(path: "api/v1/entries", method: "POST", body: payload)
+        let data = try await send(path: id.map(entryPath) ?? "api/v1/entries", method: id == nil ? "POST" : "PATCH", body: payload)
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(Entry.self, from: data)

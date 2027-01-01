@@ -45,6 +45,8 @@ class Store:
             for table in ("entries", "expenses"):
                 if "user_id" not in {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN user_id TEXT NOT NULL DEFAULT '{OWNER}'")
+            if "exercises" not in {row["name"] for row in db.execute("PRAGMA table_info(entries)")}:
+                db.execute("ALTER TABLE entries ADD COLUMN exercises TEXT NOT NULL DEFAULT '[]'")
             db.execute("""CREATE TABLE IF NOT EXISTS users (
                 id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, created_at TEXT NOT NULL
             )""")
@@ -64,7 +66,7 @@ class Store:
 
     @staticmethod
     def as_dict(row):
-        return {**{k: row[k] for k in row.keys() if k != "user_id"}, "completed": bool(row["completed"])}
+        return {**{k: row[k] for k in row.keys() if k != "user_id"}, "completed": bool(row["completed"]), "exercises": json.loads(row["exercises"])}
 
     def list(self, kind=None, limit=100, offset=0, user_id=OWNER):
         sql = "SELECT * FROM entries WHERE user_id = ?"
@@ -85,8 +87,8 @@ class Store:
     def create(self, data, user_id=OWNER):
         entry_id, now = str(uuid4()), utc_now()
         with self.connect() as db:
-            db.execute("INSERT INTO entries (id,kind,title,details,starts_at,completed,created_at,updated_at,user_id) VALUES (?,?,?,?,?,?,?,?,?)",
-                (entry_id, data["kind"], data["title"], data.get("details", ""), data.get("starts_at"), False, now, now, user_id))
+            db.execute("INSERT INTO entries (id,kind,title,details,starts_at,completed,created_at,updated_at,user_id,exercises) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (entry_id, data["kind"], data["title"], data.get("details", ""), data.get("starts_at"), False, now, now, user_id, json.dumps(data.get("exercises", []))))
         return self.get(entry_id, user_id)
 
     def update(self, entry_id, fields, user_id=OWNER):
@@ -94,6 +96,8 @@ class Store:
             return None
         if fields:
             fields = {**fields, "updated_at": utc_now()}
+            if "exercises" in fields:
+                fields["exercises"] = json.dumps(fields["exercises"])
             assignment = ", ".join(f"{column} = ?" for column in fields)
             with self.connect() as db:
                 db.execute(f"UPDATE entries SET {assignment} WHERE id = ? AND user_id = ?", (*fields.values(), entry_id, user_id))

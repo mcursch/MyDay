@@ -44,7 +44,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/entries   -H "Authorization: Bearer $M
 curl -H "Authorization: Bearer $MYDAY_READ_TOKEN" http://127.0.0.1:8000/api/v1/today
 ```
 
-Types: `event`, `workout`, `journal`. `GET /api/v1/entries?kind=journal&limit=50&offset=0` lists a page of entries (max 200 per page). `PATCH /api/v1/entries/{id}` updates `title`, `details`, `starts_at`, or `completed`; `DELETE` removes it. Dates must carry a timezone and are stored in UTC. SQLite persists on the Docker volume.
+Types: `event`, `workout`, `journal`. `GET /api/v1/entries?kind=journal&limit=50&offset=0` lists a page of entries (max 200 per page). `PATCH /api/v1/entries/{id}` updates `title`, `details`, `starts_at`, or `completed`; `DELETE` removes it. Dates must carry a timezone and are stored in UTC. Workouts also accept `exercises`: each has `name`, `type` (`strength`, `timed`, `cardio`), `unit` (`lb`/`kg`, or `mi`/`km` for cardio) and `sets` of `reps`, `weight`, `seconds` and `distance`. SQLite persists on the Docker volume.
 
 Expenses live at `/api/v1/expenses` with the same list, get, create, `PATCH`, and `DELETE` pattern: `title`, `amount_cents` (whole US cents), `category`, `spent_on` (`YYYY-MM-DD`), and `notes`. They are deliberately not an entry `kind`, because iPhone builds up to 12.1 cannot decode unknown kinds. Claude's MCP tools do not return expenses.
 
