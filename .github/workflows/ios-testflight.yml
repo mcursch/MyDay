@@ -112,7 +112,10 @@ jobs:
               -allowProvisioningUpdates \
               -authenticationKeyPath "$key_path" \
               -authenticationKeyID "$ASC_KEY_ID" \
-              -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+              -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee "$RUNNER_TEMP/export.log" && return 0
+            # Surface Apple's reason on the run summary instead of only "exit code 70".
+            grep -E '(^|[[:space:]])error:' "$RUNNER_TEMP/export.log" | sort -u | head -8 | sed 's/^/::error::/'
+            return 1
           }
           # Sign to a local file first and refuse to upload if HealthKit access was lost.
           cp "$RUNNER_TEMP/ExportOptions.plist" "$RUNNER_TEMP/ExportCheck.plist"
