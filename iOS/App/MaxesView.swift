@@ -1,6 +1,31 @@
 import MyDayCore
 import SwiftUI
 
+/// At the top of Workouts: what you can lift, whether or not it was ever logged.
+struct MaxLiftsSection: View {
+    @ObservedObject var store: MyDayStore
+    @Binding var choosing: Bool
+    @Binding var editing: LiftMax?
+
+    var body: some View {
+        Section {
+            if let maxes = store.strength?.maxes {
+                let known = maxes.filter { $0.source == "set" } + maxes.filter { $0.source == "log" }
+                ForEach(known.prefix(6)) { item in
+                    Button { editing = item } label: { MaxRow(item: item) }.buttonStyle(.plain)
+                }
+                Button { choosing = true } label: { Label("Set a max lift", systemImage: "plus.circle.fill") }
+                if known.count > 6 { Button("See all \(known.count)") { choosing = true } }
+            } else {
+                Text(store.isRefreshing ? "Loading…" : "Could not load your max lifts. Pull down to try again.").foregroundStyle(.secondary)
+            }
+        } header: { Text("Max lifts") } footer: {
+            Text("Enter what you know you can lift, such as 225 for 2. You don’t need to log it as a workout.")
+        }
+    }
+}
+
+/// Every exercise that can have a max.
 struct MaxesView: View {
     @ObservedObject var store: MyDayStore
     @State private var search = ""
@@ -13,18 +38,22 @@ struct MaxesView: View {
             ForEach(groups, id: \.self) { group in
                 Section(group) {
                     ForEach(maxes.filter { $0.group == group }) { item in
-                        Button { editing = item } label: { row(item) }.buttonStyle(.plain)
+                        Button { editing = item } label: { MaxRow(item: item) }.buttonStyle(.plain)
                     }
                 }
             }
         }
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search exercises")
-        .navigationTitle("Your maxes")
+        .navigationTitle("Max lifts")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editing) { MaxSheet(store: store, item: $0) }
     }
+}
 
-    private func row(_ item: LiftMax) -> some View {
+private struct MaxRow: View {
+    let item: LiftMax
+
+    var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
@@ -34,13 +63,18 @@ struct MaxesView: View {
                 }
             }
             Spacer()
-            if let summary = item.summary { Text(summary.replacingOccurrences(of: " × ", with: "\u{00a0}×\u{00a0}")).foregroundStyle(.secondary).multilineTextAlignment(.trailing) } else { Text("Set").foregroundStyle(.tint) }
+            if let summary = item.summary {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(summary).fontWeight(.semibold).monospacedDigit()
+                    if let estimate = item.estimate { Text(estimate).font(.caption).foregroundStyle(.secondary) }
+                }
+            } else { Text("Set").foregroundStyle(.tint) }
         }
         .contentShape(Rectangle())
     }
 }
 
-private struct MaxSheet: View {
+struct MaxSheet: View {
     @ObservedObject var store: MyDayStore
     let item: LiftMax
     @Environment(\.dismiss) private var dismiss
@@ -53,24 +87,29 @@ private struct MaxSheet: View {
 
     private var entered: (weight: Double?, reps: Int)? {
         let value = Exercise.value(from: weight)
+        guard let count = Int(reps), (1...1000).contains(count) else { return nil }
         if item.bodyweight {
-            guard let count = Int(reps), (1...1000).contains(count), weight.isEmpty || value != nil else { return nil }
+            guard weight.isEmpty || value != nil else { return nil }
             return (value.flatMap { $0 > 0 ? $0 : nil }, count)
         }
         guard let value, value > 0, value <= 5000 else { return nil }
-        return (value, 1)
+        return (value, count)
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    if item.bodyweight { LabeledContent("Most reps in a row") { TextField("Reps", text: $reps).keyboardType(.numberPad).multilineTextAlignment(.trailing) } }
-                    LabeledContent(item.bodyweight ? "Added weight" : "One-rep max") {
-                        TextField(item.bodyweight ? "Optional" : "Weight", text: $weight).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    LabeledContent(item.bodyweight ? "Added weight" : "Weight") {
+                        TextField(item.bodyweight ? "Optional" : "Such as 225", text: $weight).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                     }
+                    LabeledContent("Reps") { TextField("Such as 2", text: $reps).keyboardType(.numberPad).multilineTextAlignment(.trailing) }
                     Picker("Unit", selection: $unit) { Text("lb").tag("lb"); Text("kg").tag("kg") }.pickerStyle(.segmented)
-                } footer: { Text(item.title.lowercased().contains("dumbbell") ? "Enter the weight of one dumbbell." : "") }
+                } footer: {
+                    Text("The most you can do in one set."
+                         + (item.title.lowercased().contains("dumbbell") ? " Enter the weight of one dumbbell." : "")
+                         + " A later workout that beats it becomes your new max.")
+                }
                 if item.source == "set" { Button("Use my logged lifts instead") { save(nil) } }
                 if let failure { Text(failure).foregroundStyle(.red) }
             }
@@ -82,8 +121,8 @@ private struct MaxSheet: View {
             }
             .onAppear {
                 unit = item.unit ?? weightUnit
-                weight = (item.bodyweight ? item.weight : item.oneRepMax).map(Exercise.number) ?? ""
-                reps = item.bodyweight ? item.reps.map(String.init) ?? "" : ""
+                weight = item.weight.map(Exercise.number) ?? ""
+                reps = item.reps.map(String.init) ?? (item.bodyweight ? "" : "1")
             }
         }
         .presentationDetents([.medium])

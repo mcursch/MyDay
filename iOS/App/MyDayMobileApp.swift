@@ -177,6 +177,8 @@ private struct EntryListView: View {
     @ObservedObject var store: MyDayStore
     let kind: EntryKind
     @State private var showingAdd = false
+    @State private var choosingMax = false
+    @State private var editingMax: LiftMax?
 
     /// Newest first.
     private var importedItems: [ImportedItem] { store.imports.filter { $0.kind == kind.rawValue }.reversed() }
@@ -190,6 +192,7 @@ private struct EntryListView: View {
             if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
             let items = store.entries.filter { $0.kind == kind }
             let imported = importedItems
+            if kind == .workout { MaxLiftsSection(store: store, choosing: $choosingMax, editing: $editingMax) }
             if kind == .workout, let report = store.strength {
                 Section { NavigationLink { StrengthView(store: store) } label: { StrengthRow(report: report) } }
             }
@@ -205,19 +208,30 @@ private struct EntryListView: View {
                 ContentUnavailableView("No \(kind.title.lowercased()) entries", systemImage: "tray",
                                        description: Text("Tap + to add your first one."))
             } else {
-                ForEach(items) { entry in EntryCard(store: store, entry: entry) }
-                    .onDelete { offsets in
-                        for index in offsets { let entry = items[index]; Task { await store.delete(entry) } }
-                    }
+                Section(kind == .workout ? "Workout log" : "") {
+                    ForEach(items) { entry in EntryCard(store: store, entry: entry) }
+                        .onDelete { offsets in
+                            for index in offsets { let entry = items[index]; Task { await store.delete(entry) } }
+                        }
+                }
             }
         }
         .navigationTitle(kind.title + "s")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showingAdd = true } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Add \(kind.title.lowercased())")
+                if kind == .workout {
+                    Menu {
+                        Button { showingAdd = true } label: { Label("Log a workout", systemImage: "figure.run") }
+                        Button { choosingMax = true } label: { Label("Set a max lift", systemImage: "trophy") }
+                    } label: { Image(systemName: "plus") }.accessibilityLabel("Add")
+                } else {
+                    Button { showingAdd = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("Add \(kind.title.lowercased())")
+                }
             }
         }
+        .sheet(item: $editingMax) { MaxSheet(store: store, item: $0) }
+        .navigationDestination(isPresented: $choosingMax) { MaxesView(store: store) }
         .sheet(isPresented: $showingAdd) {
             if kind == .workout { WorkoutEditor(store: store, entry: nil) } else { AddEntrySheet(store: store, initialKind: kind) }
         }

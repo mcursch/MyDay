@@ -53,11 +53,6 @@ struct StrengthView: View {
                         }
                     }
                 }
-                Section {
-                    NavigationLink { MaxesView(store: store) } label: {
-                        LabeledContent("Your maxes", value: "\(report.maxes.filter { $0.source != nil }.count)")
-                    }
-                } footer: { Text("Set what you can lift now. A later workout that beats it becomes your new max.") }
                 if let id = selected, let muscle = report.muscles.first(where: { $0.id == id }) {
                     Section { row(muscle); detail(muscle) }
                 }

@@ -170,7 +170,7 @@ class StrengthProfile(BaseModel):
 
 
 class LiftMax(BaseModel):
-    """One rep at `weight`, or for bodyweight lifts the best `reps` with any added weight."""
+    """The best known set, such as 225 lb for 2. Bodyweight lifts need only reps; weight is what was added."""
     weight: float | None = Field(default=None, gt=0, le=5000)
     reps: int = Field(default=1, ge=1, le=1000)
     unit: Literal["lb", "kg"]

@@ -34,7 +34,11 @@ function MuscleMap({ changed, refreshKey }: { changed: unknown; refreshKey: numb
   const find = (id: string) => report.muscles.find(m => m.id === id);
   const pick = (id: string) => setSelected(s => s === id ? null : id);
 
-  return (
+  return (<>
+    <section className="card finance muscles" id="max-lifts" aria-label="Max lifts">
+      <div className="card-head"><h2>Max lifts</h2></div>
+      <Maxes maxes={report.maxes} unit={report.profile?.unit ?? "lb"} onSaved={setReport} />
+    </section>
     <section className="card finance muscles" aria-label="Muscle ranks">
       <div className="card-head"><h2>Muscle ranks</h2>{report.overall && <span className="count">Overall: {report.overall}</span>}
         {report.profile && !editing && <button className="plain-button push" onClick={() => setEditing(true)}>{report.profile.bodyweight} {report.profile.unit}</button>}</div>
@@ -72,10 +76,9 @@ function MuscleMap({ changed, refreshKey }: { changed: unknown; refreshKey: numb
           ))}
         </ul>
       </div>
-      <Maxes maxes={report.maxes} unit={report.profile?.unit ?? "lb"} onSaved={setReport} />
       <p className="note">Based on your maxes for your bodyweight, using approximate standards. Enter dumbbell weights per dumbbell.{report.uncounted.length > 0 && ` Not counted: ${report.uncounted.join(", ")}.`}</p>
     </section>
-  );
+  </>);
 }
 
 function ProfileForm({ profile, onCancel, onSaved }: { profile: Profile | null; onCancel: () => void; onSaved: (r: Report) => void }) {

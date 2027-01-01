@@ -37,12 +37,17 @@ public struct LiftMax: Decodable, Sendable, Equatable, Identifiable {
 
     private enum CodingKeys: String, CodingKey { case id, title, group, bodyweight, weight, reps, unit, oneRepMax = "one_rep_max", source, at }
 
-    /// "225 lb", "about 216 lb (185 × 5)" or "10 reps with 25 lb added"; nil when there is no max yet.
+    /// "225 lb × 2" or "10 reps with 25 lb added"; nil when there is no max yet.
     public var summary: String? {
         guard let reps, let unit else { return nil }
         if bodyweight { return "\(reps) rep\(reps == 1 ? "" : "s")" + (weight.map { " with \(Exercise.number($0)) \(unit) added" } ?? "") }
-        guard let oneRepMax, let weight else { return nil }
-        return reps == 1 ? "\(Exercise.number(oneRepMax)) \(unit)" : "about \(Exercise.number(oneRepMax)) \(unit) (\(Exercise.number(weight)) × \(reps))"
+        return weight.map { "\(Exercise.number($0)) \(unit) × \(reps)" }
+    }
+
+    /// The estimated one-rep max, when the max itself took several reps.
+    public var estimate: String? {
+        guard !bodyweight, let reps, reps > 1, let oneRepMax, let unit else { return nil }
+        return "about \(Exercise.number(oneRepMax)) \(unit) for 1"
     }
 }
 

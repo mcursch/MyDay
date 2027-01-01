@@ -8,7 +8,8 @@ final class StrengthTests: XCTestCase {
         XCTAssertEqual(report.muscles[0].level, 0)
         XCTAssertNil(report.muscles[1].rank)
         XCTAssertNil(report.profile)
-        XCTAssertEqual(report.maxes.map(\.summary), ["about 216 lb (185 × 5)", "10 reps", nil])
+        XCTAssertEqual(report.maxes.map(\.summary), ["185 lb × 5", "10 reps", nil])
+        XCTAssertEqual(report.maxes.map(\.estimate), ["about 216 lb for 1", nil, nil])
     }
 
     func testMaxPathIsEncoded() async throws {

@@ -182,7 +182,7 @@ function App() {
           <section className="grid" aria-label="Your day">
             {kinds.map(({ kind: entryKind, label, icon }) => (
               <article className={`card ${entryKind}`} key={entryKind}>
-                <div className="card-head"><span className="icon" aria-hidden="true">{icon}</span><h2>{label}</h2>{entryKind !== "event" && <span className="count">{own(entryKind).length + importsFor(entryKind, imports).length}</span>}{entryKind === "workout" && <button className="plain-button push" onClick={() => setLogging("new")}>Log workout</button>}</div>
+                <div className="card-head"><span className="icon" aria-hidden="true">{icon}</span><h2>{label}</h2>{entryKind !== "event" && <span className="count">{own(entryKind).length + importsFor(entryKind, imports).length}</span>}{entryKind === "workout" && <button className="plain-button push" onClick={() => setLogging("new")}>Log workout</button>}{entryKind === "workout" && <button className="plain-button" onClick={() => document.getElementById("max-lifts")?.scrollIntoView({ behavior: "smooth" })}>Set a max</button>}</div>
                 <div className="card-body">
                   {entryKind === "workout" && <HealthLine items={imports} />}
                   {entryKind === "event" ? <EventsPanel rows={eventRows} /> : <>

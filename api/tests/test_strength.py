@@ -106,3 +106,11 @@ def test_max_api(tmp_path):
         c.post("/api/v1/entries", headers=WRITE, json={"kind": "workout", "title": "PR", "exercises": body})
         assert get(c.get("/api/v1/strength", headers=READ), "bench press")["one_rep_max"] == 230
         assert get(c.delete(url + "pull-up", headers=WRITE), "pull-up")["source"] is None
+
+
+def test_entered_max_can_be_several_reps():
+    known = [entered("bench press", 225, reps=2, unit="lb")]
+    day = lambda *sets: workout("Bench press", *sets, day="2026-03-01", unit="lb")
+    found = top(known, day((1, 225)))[0]
+    assert (found["weight"], found["reps"], found["one_rep_max"], found["source"]) == (225, 2, 240, "set")
+    assert top(known, day((3, 225)))[0]["source"] == "log"
