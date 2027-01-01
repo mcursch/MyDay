@@ -20,27 +20,30 @@ struct MyDayMobileApp: App {
 
 private struct RootView: View {
     @ObservedObject var store: MyDayStore
+    @State private var tab = "today"
 
     var body: some View {
         Group {
             if store.isConnected {
-                TabView {
+                TabView(selection: $tab) {
                     NavigationStack { TodayView(store: store) }
-                        .tabItem { Label("Today", systemImage: "sun.max") }
+                        .tabItem { Label("Today", systemImage: "sun.max") }.tag("today")
                     NavigationStack { EventsView(store: store) }
-                        .tabItem { Label("Events", systemImage: "calendar") }
+                        .tabItem { Label("Events", systemImage: "calendar") }.tag("events")
                     NavigationStack { EntryListView(store: store, kind: .workout) }
-                        .tabItem { Label("Workouts", systemImage: "figure.run") }
+                        .tabItem { Label("Workouts", systemImage: "figure.run") }.tag("workouts")
                     NavigationStack { EntryListView(store: store, kind: .journal) }
-                        .tabItem { Label("Journal", systemImage: "book.closed") }
+                        .tabItem { Label("Journal", systemImage: "book.closed") }.tag("journal")
                     NavigationStack { FinanceView(store: store) }
-                        .tabItem { Label("Finance", systemImage: "dollarsign.circle") }
+                        .tabItem { Label("Finance", systemImage: "dollarsign.circle") }.tag("finance")
                 }
                 .task { await store.refresh() }
             } else {
                 ConnectView(store: store)
             }
         }
+        // Sent by the quarters of the Home Screen widget.
+        .onOpenURL { if let host = $0.host(), ["today", "events", "finance"].contains(host) { tab = host } }
     }
 }
 
@@ -342,6 +345,7 @@ private struct SettingsView: View {
                     .accessibilityAddTraits(theme == option ? .isSelected : [])
                 }
             }
+            .onChange(of: theme) { store.publishWidget() }
             Section("Sync") {
                 Label("Connected to MyDay", systemImage: "checkmark.icloud")
                 Text("New entries and changes save to the VPS first. The phone keeps a read-only cache for offline viewing; unsent changes are not queued.")

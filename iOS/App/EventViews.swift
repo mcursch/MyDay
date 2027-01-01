@@ -27,6 +27,14 @@ enum EventItem: Identifiable {
         return Calendar.current.days(from: date, to: nil)
     }
 
+    var forWidget: WidgetSnapshot.Event? {
+        guard let date else { return nil }
+        switch self {
+        case .entry(let entry): return .init(title: entry.title, start: date)
+        case .calendar(let item): return .init(title: item.title, start: date, end: item.endDate, allDay: item.allDay)
+        }
+    }
+
     var isToday: Bool { days.contains(Calendar.current.startOfDay(for: .now)) }
 
     /// Today counts as upcoming all day, so an event does not vanish when it starts.

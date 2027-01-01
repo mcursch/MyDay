@@ -7,6 +7,7 @@ on:
     paths:
       - 'iOS/App/**'
       - 'iOS/Core/**'
+      - 'iOS/Widget/**'
       - '.github/workflows/ios-testflight.yml'
       - 'iOS/ExportOptions-TestFlight.plist'
       - 'iOS/ci/**'
@@ -98,9 +99,13 @@ jobs:
             archive
           python3 iOS/ci/verify_bundle.py \
             "$RUNNER_TEMP/MyDay.xcarchive/Products/Applications/MyDayMobile.app/Info.plist"
-          # An unsigned archive carries no entitlements, so export would silently drop HealthKit.
-          codesign --force --sign - --entitlements iOS/App/MyDayMobile.entitlements \
-            "$RUNNER_TEMP/MyDay.xcarchive/Products/Applications/MyDayMobile.app"
+          # An unsigned archive carries no entitlements, so export would silently drop HealthKit
+          # and the Keychain group shared with the widget. Inner code is signed first.
+          archived="$RUNNER_TEMP/MyDay.xcarchive/Products/Applications/MyDayMobile.app"
+          sed "s/\$(AppIdentifierPrefix)/$APPLE_TEAM_ID./" iOS/Widget/MyDayWidget.entitlements > "$RUNNER_TEMP/widget.entitlements"
+          sed "s/\$(AppIdentifierPrefix)/$APPLE_TEAM_ID./" iOS/App/MyDayMobile.entitlements > "$RUNNER_TEMP/app.entitlements"
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/widget.entitlements" "$archived/PlugIns/MyDayWidget.appex"
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/app.entitlements" "$archived"
           cp iOS/ExportOptions-TestFlight.plist "$RUNNER_TEMP/ExportOptions.plist"
           plutil -insert teamID -string "$APPLE_TEAM_ID" "$RUNNER_TEMP/ExportOptions.plist"
           key_path="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
@@ -127,5 +132,11 @@ jobs:
             echo '::error::Signed app lost the HealthKit entitlement. Enable HealthKit on the com.mcursch.MyDayMobile App ID.'
             exit 1
           fi
+          for code in MyDayMobile.app MyDayMobile.app/PlugIns/MyDayWidget.appex; do
+            if ! codesign -d --entitlements - --xml "$RUNNER_TEMP/SignedApp/Payload/$code" | grep -q "$APPLE_TEAM_ID.com.mcursch.myday.shared"; then
+              echo "::error::Signed $code lost the Keychain group that the widget reads from."
+              exit 1
+            fi
+          done
           export_archive "$RUNNER_TEMP/ExportOptions.plist" "$RUNNER_TEMP/MyDayExport"
           echo 'Upload requested; confirm processing and TestFlight availability in App Store Connect.'

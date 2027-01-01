@@ -7,6 +7,7 @@ on:
     paths:
       - 'iOS/App/**'
       - 'iOS/Core/**'
+      - 'iOS/Widget/**'
       - 'iOS/project.yml'
       - 'iOS/ExportOptions-TestFlight.plist'
       - 'iOS/ci/**'

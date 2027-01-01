@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import EventKit
+import WidgetKit
 import MyDayCore
 
 /// The VPS is authoritative. A separate on-device JSON file caches server records for offline reading.
@@ -28,6 +29,9 @@ final class MyDayStore: ObservableObject {
     private let expenseCache: LocalRepository<Expense>
     private var token: String?
     private var refreshAgain = false
+    /// Without calendar events the widget would look emptier than it is, so it waits for them.
+    private var importsLoaded = false
+    private var widgetSnapshot: WidgetSnapshot?
     private var calendarChange: Task<Void, Never>?
     private var calendarObserver: AnyCancellable?
 
@@ -248,6 +252,8 @@ final class MyDayStore: ObservableObject {
         do {
             let window = ImportWindow(daysBack: 30, daysAhead: 365)
             imports = try await client().listImports(from: window.first, to: window.last)
+            importsLoaded = true
+            publishWidget()
             finance = try await client().finance(from: window.first, to: window.last)
         } catch {
             importMessage = "Could not load connected apps: \(error.localizedDescription)"
@@ -322,6 +328,10 @@ final class MyDayStore: ObservableObject {
 
     private func clearSession() {
         TokenVault.clear()
+        WidgetShelf.clear()
+        WidgetCenter.shared.reloadAllTimelines()
+        widgetSnapshot = nil
+        importsLoaded = false
         token = nil
         isConnected = false
         CalendarSync.shared.forgetAll()
@@ -345,7 +355,19 @@ final class MyDayStore: ObservableObject {
         cacheSnapshot()
     }
 
+    /// Hands the Home Screen widget its data. It is reloaded only when something it shows has changed.
+    func publishWidget() {
+        guard isConnected, importsLoaded, let bundleId = Bundle.main.bundleIdentifier else { return }
+        let days = { (kind: EntryKind) in self.entries.filter { $0.kind == kind }.compactMap { $0.date ?? $0.createdDate } }
+        let latest = WidgetSnapshot(theme: UserDefaults.standard.string(forKey: Theme.key) ?? Theme.green.rawValue, expenses: expenses,
+                                    events: events.compactMap(\.forWidget), workouts: days(.workout), notes: days(.journal))
+        guard latest != widgetSnapshot, WidgetShelf.save(latest, bundleId: bundleId) else { return }
+        widgetSnapshot = latest
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
     private func cacheSnapshot() {
+        publishWidget()
         do {
             try cache.save(entries)
             try expenseCache.save(expenses)

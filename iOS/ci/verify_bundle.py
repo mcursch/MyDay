@@ -32,6 +32,15 @@ def validate(path: Path) -> None:
     ipad = info.get("UISupportedInterfaceOrientations~ipad")
     if not isinstance(ipad, list) or not IPAD.issubset(set(ipad)):
         raise ValueError("Missing or incomplete iPad orientation array")
+    with (path.parent / "PlugIns/MyDayWidget.appex/Info.plist").open("rb") as file:
+        widget = plistlib.load(file)
+    if widget.get("CFBundleIdentifier") != EXPECTED_BUNDLE_ID + ".Widget":
+        raise ValueError("Unexpected or missing widget CFBundleIdentifier")
+    if widget.get("NSExtension", {}).get("NSExtensionPointIdentifier") != "com.apple.widgetkit-extension":
+        raise ValueError("The widget does not declare the WidgetKit extension point")
+    for key in ("CFBundleVersion", "CFBundleShortVersionString"):
+        if not widget.get(key) or widget.get(key) != info.get(key):
+            raise ValueError(f"The widget's {key} must match the app's")
     print("Archived app bundle ID, encryption declaration, and orientation arrays verified")
 
 

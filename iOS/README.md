@@ -16,6 +16,10 @@ open MyDayMobile.xcodeproj
 
 In Xcode, select `MyDayMobile` → **Signing & Capabilities** → your Apple developer team. If the bundle identifier is already taken on that team, change `PRODUCT_BUNDLE_IDENTIFIER` in `project.yml` to a unique identifier and regenerate. Connect and trust the iPhone, select it as the run destination, then press **Run**. Enable Developer Mode on the phone if iOS prompts. This is the quickest personal test and does not need TestFlight or App Store Connect setup.
 
+## Home Screen widget
+
+`Widget/` is a WidgetKit extension (iOS 18+) with four quarters: this month's spending, today, upcoming events (including synced calendar events), and a live clock. After each sync the app writes a small snapshot to a Keychain group shared with the widget and reloads it. The widget never contacts the server or sees the session token, so changes made on the website appear after the app is next opened. Xcode registers its identifier, `com.mcursch.MyDayMobile.Widget`, when it signs the export.
+
 ## TestFlight route (install remotely on the phone)
 
 After the device build works in Xcode:
