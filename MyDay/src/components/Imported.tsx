@@ -1,3 +1,5 @@
+import { send } from "../api";
+
 export type ImportedItem = {
   source: string; external_id: string; kind: string; title: string; detail: string;
   day: string; starts_at: string | null; all_day: boolean; data: Record<string, number>;
@@ -9,8 +11,8 @@ export const dayOffset = (offset: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-export async function loadImports(token: string): Promise<ImportedItem[]> {
-  const response = await fetch(`/api/v1/imports?first_day=${dayOffset(-30)}&last_day=${dayOffset(30)}`, { headers: { Authorization: `Bearer ${token}` } });
+export async function loadImports(): Promise<ImportedItem[]> {
+  const response = await send(`/api/v1/imports?first_day=${dayOffset(-30)}&last_day=${dayOffset(30)}`);
   if (!response.ok) throw new Error("Could not load connected apps");
   return await response.json() as ImportedItem[];
 }

@@ -45,11 +45,11 @@ final class MyDayStore: ObservableObject {
         try MyDayClient(baseURL: server, token: token ?? "")
     }
 
-    func connect(with rawToken: String) async -> Bool {
-        let candidate = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
+    func signIn(username: String, password: String) async -> Bool {
         isRefreshing = true
         defer { isRefreshing = false }
         do {
+            let candidate = try await MyDayClient.signIn(baseURL: server, username: username, password: password)
             let api = try MyDayClient(baseURL: server, token: candidate)
             try await api.requireWriteAccess()
             let remote = try await api.listEntries()
@@ -75,6 +75,10 @@ final class MyDayStore: ObservableObject {
             receive(remote)
             await refreshExpenses()
             await syncImports()
+        } catch MyDayError.unauthorized {
+            // The server ended this session (new password, sign-out, or the move to accounts).
+            clearSession()
+            errorMessage = MyDayError.unauthorized.localizedDescription
         } catch {
             showingCachedData = true
             errorMessage = "Could not reach MyDay. Showing last synced entries; changes require a connection. \(error.localizedDescription)"
@@ -228,7 +232,12 @@ final class MyDayStore: ObservableObject {
         }
     }
 
-    func disconnect() {
+    func signOut() async {
+        try? await client().signOut() // Best effort: signing out must also work offline.
+        clearSession()
+    }
+
+    private func clearSession() {
         TokenVault.clear()
         token = nil
         isConnected = false

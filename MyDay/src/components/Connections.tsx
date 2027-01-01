@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
+import { send } from "../api";
 
 type Connection = { provider: string; title: string; configured: boolean; connected: boolean; last_sync: string | null; error: string | null };
 
-function Connections({ token, refreshKey, onChange }: { token: string; refreshKey: number; onChange: () => void }) {
+function Connections({ refreshKey, onChange }: { refreshKey: number; onChange: () => void }) {
   const [items, setItems] = useState<Connection[]>([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
 
   const request = useCallback(async (path: string, method = "GET") => {
-    const response = await fetch(`/api/v1/connections${path}`, { method, headers: { Authorization: `Bearer ${token}` } });
-    if (response.status === 401) throw new Error("Changing connections requires the write token");
+    const response = await send(`/api/v1/connections${path}`, method);
     const body = response.status === 204 ? null : await response.json();
     if (!response.ok) throw new Error(typeof body?.detail === "string" ? body.detail : "Request failed");
     return body;
-  }, [token]);
+  }, []);
 
   const load = useCallback(async () => {
     try { setItems(await request("")); } catch (e) { setError(e instanceof Error ? e.message : "Could not load connections"); }

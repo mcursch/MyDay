@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { send } from "../api";
 
 type Expense = {
   id: string;
@@ -21,7 +22,7 @@ function localToday() {
 const showDate = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { dateStyle: "medium" });
 const emptyForm = () => ({ title: "", amount: "", category: "Other", spentOn: localToday(), notes: "" });
 
-function Finance({ token, refreshKey }: { token: string; refreshKey: number }) {
+function Finance({ refreshKey }: { refreshKey: number }) {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState<string | null>(null);
@@ -33,8 +34,8 @@ function Finance({ token, refreshKey }: { token: string; refreshKey: number }) {
       const all: Expense[] = [];
       let page: Expense[];
       do {
-        const response = await fetch(`${url}?limit=200&offset=${all.length}`, { headers: { Authorization: `Bearer ${token}` } });
-        if (!response.ok) throw new Error(response.status === 401 ? "Invalid access token" : "Could not load expenses");
+        const response = await send(`${url}?limit=200&offset=${all.length}`);
+        if (!response.ok) throw new Error("Could not load expenses");
         page = await response.json() as Expense[];
         all.push(...page);
       } while (page.length === 200);
@@ -43,7 +44,7 @@ function Finance({ token, refreshKey }: { token: string; refreshKey: number }) {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load expenses");
     }
-  }, [token]);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -64,12 +65,8 @@ function Finance({ token, refreshKey }: { token: string; refreshKey: number }) {
   async function write(path: string, method: string, body?: object) {
     setBusy(true);
     try {
-      const response = await fetch(path, {
-        method,
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: body && JSON.stringify(body),
-      });
-      if (!response.ok) throw new Error(response.status === 401 ? "Changing expenses requires the write token" : "Could not save expense");
+      const response = await send(path, method, body);
+      if (!response.ok) throw new Error("Could not save expense");
       await load();
       return true;
     } catch (e) {

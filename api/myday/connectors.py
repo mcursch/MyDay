@@ -185,11 +185,11 @@ class Plaid(Connector):
 
     def start(self, secret, state):
         reply = self.post("/link/token/create", client_name="MyDay", language="en", country_codes=["US"],
-                          user={"client_user_id": OWNER}, products=["transactions"], hosted_link={})
+                          user={"client_user_id": secret.get("user", OWNER)}, products=["transactions"], hosted_link={})
         return reply["hosted_link_url"], {**secret, "pending": [*secret.get("pending", []), reply["link_token"]][-5:]}
 
     def sync(self, secret, save, store, user_id):
-        secret = {"items": list(secret.get("items", [])), "pending": list(secret.get("pending", []))}
+        secret = {**secret, "items": list(secret.get("items", [])), "pending": list(secret.get("pending", []))}
         for link_token in list(secret["pending"]):
             link = self.post("/link/token/get", link_token=link_token)
             added = [r for s in link.get("link_sessions") or [] for r in (s.get("results") or {}).get("item_add_results", [])]
@@ -237,16 +237,18 @@ class Connections:
         key = env.get("MYDAY_ENCRYPTION_KEY", "")
         self.cipher = Fernet(base64.urlsafe_b64encode(hashlib.sha256(key.encode()).digest())) if len(key) >= 32 else None
         self.configured = {name: bool(self.cipher and public_host and all(env.get(k) for k in p.required)) for name, p in self.providers.items()}
-        self.states: dict[str, tuple[str, float]] = {}
+        self.states: dict[str, tuple[str, str, float]] = {}
         self.locks = {name: threading.Lock() for name in PROVIDERS}
 
-    def _provider(self, name):
+    def _provider(self, name, user_id):
+        if name == "snaptrade" and user_id != OWNER:
+            raise ConnectorError("This server's SnapTrade key only covers its owner's accounts")
         if not self.configured[name]:
             raise ConnectorError(f"{self.providers[name].title} is not set up on the server yet")
         return self.providers[name]
 
-    def _load(self, name):
-        row = self.store.get_connection(name)
+    def _load(self, name, user_id):
+        row = self.store.get_connection(name, user_id)
         if not row:
             return None
         try:
@@ -254,63 +256,63 @@ class Connections:
         except InvalidToken:
             raise ConnectorError("Saved sign-in cannot be read; the encryption key changed. Disconnect and reconnect.") from None
 
-    def _save(self, name, secret):
-        self.store.save_connection(name, self.cipher.encrypt(json.dumps(secret).encode()).decode())
+    def _save(self, name, secret, user_id):
+        self.store.save_connection(name, self.cipher.encrypt(json.dumps(secret).encode()).decode(), user_id)
 
-    def status(self):
-        rows = {row["provider"]: row for row in self.store.list_connections()}
+    def status(self, user_id=OWNER):
+        rows = {row["provider"]: row for row in self.store.list_connections(user_id)}
         return [{"provider": name, "title": p.title, "configured": self.configured[name], "connected": name in rows,
                  "last_sync": rows.get(name, {}).get("last_sync"), "error": rows.get(name, {}).get("error")}
                 for name, p in self.providers.items()]
 
-    def start(self, name):
-        provider = self._provider(name)
+    def start(self, name, user_id=OWNER):
+        provider = self._provider(name, user_id)
         with self.locks[name]:
             now = time.time()
-            self.states = {s: v for s, v in self.states.items() if v[1] > now}
+            self.states = {s: v for s, v in self.states.items() if v[2] > now}
             state = secrets.token_urlsafe(32)
-            url, secret = provider.start(self._load(name) or {}, state)
-            self.states[state] = (name, now + STATE_TTL)
-            self._save(name, secret)
+            url, secret = provider.start({**(self._load(name, user_id) or {}), "user": user_id}, state)
+            self.states[state] = (name, user_id, now + STATE_TTL)
+            self._save(name, secret, user_id)
             return url
 
     def finish_oura(self, state, code):
-        name, expires = self.states.pop(state, ("", 0))
+        name, user_id, expires = self.states.pop(state, ("", "", 0))
         if name != "oura" or expires < time.time():
             raise ConnectorError("This sign-in link expired. Start again from MyDay.")
         with self.locks["oura"]:
-            self._save("oura", self._provider("oura").finish(self._load("oura") or {}, code))
-        self.sync("oura")
+            self._save("oura", self._provider("oura", user_id).finish(self._load("oura", user_id) or {}, code), user_id)
+        self.sync("oura", user_id)
 
-    def sync(self, name):
+    def sync(self, name, user_id=OWNER):
         """Returns an error message, or None when the sync worked."""
         with self.locks[name]:
             try:
-                provider, secret = self._provider(name), self._load(name)
+                provider, secret = self._provider(name, user_id), self._load(name, user_id)
                 if secret is None:
                     raise ConnectorError("Not connected")
-                provider.sync(secret, lambda s: self._save(name, s), self.store, OWNER)
+                provider.sync(secret, lambda s: self._save(name, s, user_id), self.store, user_id)
                 error = None
             except ConnectorError as problem:
                 error = str(problem)
             except Exception as problem:  # Provider changed shape: report it without leaking the payload.
                 logger.error("%s sync failed: %s", name, type(problem).__name__)
                 error = "Unexpected response; nothing was changed"
-            self.store.mark_connection(name, utc_now() if error is None else None, error)
+            self.store.mark_connection(name, utc_now() if error is None else None, error, user_id)
             return error
 
     def sync_all(self):
-        for row in self.store.list_connections():
-            if self.configured.get(row["provider"]):
-                self.sync(row["provider"])
+        for user_id, provider in self.store.all_connections():
+            if self.configured.get(provider):
+                self.sync(provider, user_id)
 
-    def disconnect(self, name):
+    def disconnect(self, name, user_id=OWNER):
         with self.locks[name]:
             try:
-                secret = self._load(name) if self.configured[name] else None
+                secret = self._load(name, user_id) if self.configured[name] else None
                 if secret:
                     self.providers[name].revoke(secret)
             except Exception as problem:
                 logger.warning("%s revoke failed: %s", name, type(problem).__name__)
-            self.store.delete_connection(name)
-            self.store.delete_imports(name)
+            self.store.delete_connection(name, user_id)
+            self.store.delete_imports(name, user_id)

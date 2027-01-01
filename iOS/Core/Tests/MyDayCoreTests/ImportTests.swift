@@ -1,3 +1,7 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 @testable import MyDayCore
 
@@ -32,5 +36,29 @@ final class ConnectionDecodingTests: XCTestCase {
         XCTAssertEqual(finance.accounts[0].data["sleep_score"], 82, "metric names must survive snake case conversion")
         let status = try decoder.decode([Connection].self, from: Data(#"[{"provider":"oura","title":"Oura","configured":true,"connected":false,"last_sync":null,"error":null}]"#.utf8))
         XCTAssertNil(status[0].lastSync)
+    }
+}
+
+final class SignInTests: XCTestCase {
+    private struct Stub: HTTPTransport {
+        let status: Int
+        let body: String
+        func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            XCTAssertEqual(request.url?.path, "/api/v1/auth/login")
+            XCTAssertNil(request.url?.query, "credentials must never be in the URL")
+            let sent = try JSONDecoder().decode([String: String].self, from: request.httpBody!)
+            XCTAssertEqual(sent, ["username": "me", "password": "pw", "client": "ios"])
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    func testSignIn() async throws {
+        let url = URL(string: "https://myday.example")!
+        let token = try await MyDayClient.signIn(baseURL: url, username: "me", password: "pw", transport: Stub(status: 200, body: #"{"token":"abc"}"#))
+        XCTAssertEqual(token, "abc")
+        do {
+            _ = try await MyDayClient.signIn(baseURL: url, username: "me", password: "pw", transport: Stub(status: 403, body: #"{"detail":"Wrong username or password"}"#))
+            XCTFail("Expected rejection")
+        } catch { XCTAssertEqual(error as? MyDayError, .rejected("Wrong username or password")) }
     }
 }

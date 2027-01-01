@@ -9,23 +9,28 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from .auth import IDLE_DAYS, Auth, TooManyAttempts, hash_password, token_hash
 from .connectors import Connections, ConnectorError
-from .store import Store, combine_sources
+from .store import OWNER, Store, combine_sources
 
 Kind = Literal["event", "workout", "journal"]
 # Sources a phone may upload. Server-side connectors write through Store instead.
 DeviceSource = Literal["apple_health", "apple_calendar"]
 Provider = Literal["oura", "snaptrade", "plaid"]
 SYNC_SECONDS = 3600
+# The __Host- prefix makes browsers refuse it unless it is Secure and for this exact host.
+COOKIE = "__Host-myday"
+PUBLIC_API = ("/api/v1/auth/session", "/api/v1/auth/login", "/api/v1/auth/setup")
 logger = logging.getLogger("myday.auth")
 
 
@@ -115,6 +120,30 @@ class ImportSnapshot(BaseModel):
         return self
 
 
+class Login(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=200)
+    client: Literal["web", "ios"] = "web"
+
+
+class Setup(BaseModel):
+    setup_code: str = Field(max_length=500)
+    username: str = Field(min_length=3, max_length=100)
+    password: str = Field(min_length=12, max_length=200)
+
+
+class PasswordChange(BaseModel):
+    current: str = Field(max_length=200)
+    new: str = Field(min_length=12, max_length=200)
+
+
+def current_user(request: Request) -> str:
+    return request.state.user_id
+
+
+User = Annotated[str, Depends(current_user)]
+
+
 def create_app(
     *, db_path: str | None = None, read_token: str | None = None,
     write_token: str | None = None, static_dir: str | Path | None = None,
@@ -127,6 +156,7 @@ def create_app(
     assets = Path(static_dir) if static_dir is not None else Path(os.getenv("MYDAY_STATIC_DIR", str(Path(__file__).resolve().parents[2] / "MyDay" / "dist")))
     store = Store(db_path)
     connections = connections or Connections(store, public_host=public_host)
+    auth = Auth(store)
     mcp = MCPServer("MyDay", instructions="Read the user's MyDay events, workouts, and journal entries. Do not infer missing records.")
 
     @mcp.tool()
@@ -184,6 +214,12 @@ def create_app(
         if path == "/mcp":
             request.scope["path"] = "/mcp/"
             request.scope["raw_path"] = b"/mcp/"
+        # A custom header cannot be sent cross-site without CORS, which this API never grants.
+        # SameSite alone is not enough: other apps share this server's parent domain.
+        if path.startswith("/api/v1/") and request.method not in ("GET", "HEAD") and not request.headers.get("authorization") and request.headers.get("x-myday") != "1":
+            return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+        if path in PUBLIC_API:
+            return await call_next(request)
         if path.startswith("/api/v1/") or path in ("/mcp", "/mcp/") or path.startswith("/mcp/"):
             supplied = request.headers.get("authorization", "")
             scheme, separator, credential = supplied.partition(" ")
@@ -193,9 +229,23 @@ def create_app(
             # labels the Authorization scheme. Claude's API-key UI may send the
             # value unprefixed or via the api-key header; only MCP is lenient.
             candidates = [bearer_token]
+            request.state.user_id = OWNER
+            accounts_exist = await run_in_threadpool(store.has_users)
+            if not mcp_path:
+                user = await run_in_threadpool(auth.session_user, bearer_token or request.cookies.get(COOKIE, ""))
+                if user:
+                    request.state.user_id = user
+                    return await call_next(request)
+                if accounts_exist:
+                    return JSONResponse({"detail": "Sign in to MyDay"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
             if mcp_path:
                 candidates.extend([supplied if not separator else credential, request.headers.get("api-key", "")])
-            allowed = (write_token,) if path.startswith("/api/v1/") and request.method not in ("GET", "HEAD") else (read_token, write_token)
+            # Shared tokens open the API only until the first account exists. After that the
+            # write token is retired and the read token works for Claude's connector alone.
+            if mcp_path and accounts_exist:
+                allowed = (read_token,)
+            else:
+                allowed = (write_token,) if not mcp_path and request.method not in ("GET", "HEAD") else (read_token, write_token)
             if not any(hmac.compare_digest(candidate, token) for token in allowed for candidate in candidates if candidate and token):
                 if mcp_path:
                     state = "absent" if not supplied and not request.headers.get("api-key") else "invalid_bearer" if scheme.casefold() == "bearer" else "unrecognized_key"
@@ -208,100 +258,162 @@ def create_app(
         return {"status": "ok"}
 
     @app.get("/api/v1/entries")
-    def get_entries(kind: Kind | None = None, limit: int = Query(default=100, ge=1, le=200),
+    def get_entries(user: User, kind: Kind | None = None, limit: int = Query(default=100, ge=1, le=200),
                     offset: int = Query(default=0, ge=0)):
-        return store.list(kind, limit, offset)
+        return store.list(kind, limit, offset, user)
 
     @app.get("/api/v1/access")
     def get_access(request: Request):
         """Let clients distinguish write access from a read-only MCP token."""
-        return {"can_write": hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + write_token)}
+        return {"can_write": store.has_users() or hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + write_token)}
+
+    def signed_in(response: Response, user_id: str, client: str):
+        token = auth.open_session(user_id, client)
+        if client == "ios":
+            return {"token": token}
+        response.set_cookie(COOKIE, token, max_age=IDLE_DAYS * 86400, path="/", secure=True, httponly=True, samesite="strict")
+        return {"token": None}
+
+    @app.get("/api/v1/auth/session")
+    def get_session(request: Request):
+        user_id = auth.session_user(request.cookies.get(COOKIE, ""))
+        return {"username": store.get_user(user_id)["username"] if user_id else None, "setup_required": not store.has_users()}
+
+    @app.post("/api/v1/auth/setup")
+    def setup(body: Setup, response: Response):
+        """Create the one account, proving server ownership with the write token."""
+        if store.has_users():
+            raise HTTPException(409, "An account already exists. Sign in instead.")
+        try:
+            valid = auth.attempt("setup", lambda: hmac.compare_digest(body.setup_code.strip().encode(), write_token.encode()))
+        except TooManyAttempts:
+            raise HTTPException(429, "Too many attempts. Wait 15 minutes.") from None
+        if not valid:
+            raise HTTPException(403, "That setup code is not correct")
+        name = body.username.strip().casefold()
+        if len(name) < 3:
+            raise HTTPException(422, "Choose a longer username")
+        if not store.create_first_user(name, hash_password(body.password)):
+            raise HTTPException(409, "An account already exists. Sign in instead.")
+        return signed_in(response, OWNER, "web")
+
+    @app.post("/api/v1/auth/login")
+    def login(body: Login, response: Response):
+        if not store.has_users():
+            raise HTTPException(409, "Create your account on the MyDay website first")
+        try:
+            user = auth.login(body.username, body.password)
+        except TooManyAttempts:
+            raise HTTPException(429, "Too many attempts. Wait 15 minutes.") from None
+        if not user:
+            raise HTTPException(403, "Wrong username or password")
+        return signed_in(response, user["id"], body.client)
+
+    @app.post("/api/v1/auth/logout", status_code=204)
+    def logout(request: Request, response: Response):
+        token = request.headers.get("authorization", "").partition(" ")[2] or request.cookies.get(COOKIE, "")
+        store.delete_session(token_hash(token))
+        response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+
+    @app.post("/api/v1/auth/password")
+    def change_password(body: PasswordChange, user_id: User, response: Response):
+        user = store.get_user(user_id)
+        if not user:
+            raise HTTPException(409, "Create your account first")
+        try:
+            valid = auth.login(user["username"], body.current)
+        except TooManyAttempts:
+            raise HTTPException(429, "Too many attempts. Wait 15 minutes.") from None
+        if not valid:
+            raise HTTPException(403, "Your current password is not correct")
+        store.set_password(user_id, hash_password(body.new))
+        return signed_in(response, user_id, "web")
 
     @app.get("/api/v1/entries/{entry_id}")
-    def get_entry(entry_id: str):
-        entry = store.get(entry_id)
+    def get_entry(entry_id: str, user: User):
+        entry = store.get(entry_id, user)
         if not entry:
             raise HTTPException(404, "Entry not found")
         return entry
 
     @app.post("/api/v1/entries", status_code=201)
-    def create_entry(entry: EntryCreate):
+    def create_entry(entry: EntryCreate, user: User):
         payload = entry.model_dump(mode="json")
-        return store.create(payload)
+        return store.create(payload, user)
 
     @app.patch("/api/v1/entries/{entry_id}")
-    def update_entry(entry_id: str, entry: EntryUpdate):
+    def update_entry(entry_id: str, entry: EntryUpdate, user: User):
         payload = entry.model_dump(mode="json", exclude_unset=True)
-        result = store.update(entry_id, payload)
+        result = store.update(entry_id, payload, user)
         if not result:
             raise HTTPException(404, "Entry not found")
         return result
 
     @app.delete("/api/v1/entries/{entry_id}", status_code=204)
-    def delete_entry(entry_id: str):
-        if not store.delete(entry_id):
+    def delete_entry(entry_id: str, user: User):
+        if not store.delete(entry_id, user):
             raise HTTPException(404, "Entry not found")
 
     @app.get("/api/v1/expenses")
-    def get_expenses(limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0)):
-        return store.list_expenses(limit, offset)
+    def get_expenses(user: User, limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0)):
+        return store.list_expenses(limit, offset, user)
 
     @app.get("/api/v1/expenses/{expense_id}")
-    def get_expense(expense_id: str):
-        expense = store.get_expense(expense_id)
+    def get_expense(expense_id: str, user: User):
+        expense = store.get_expense(expense_id, user)
         if not expense:
             raise HTTPException(404, "Expense not found")
         return expense
 
     @app.post("/api/v1/expenses", status_code=201)
-    def create_expense(expense: ExpenseCreate):
-        return store.create_expense(expense.model_dump(mode="json"))
+    def create_expense(expense: ExpenseCreate, user: User):
+        return store.create_expense(expense.model_dump(mode="json"), user)
 
     @app.patch("/api/v1/expenses/{expense_id}")
-    def update_expense(expense_id: str, expense: ExpenseUpdate):
-        result = store.update_expense(expense_id, expense.model_dump(mode="json", exclude_unset=True))
+    def update_expense(expense_id: str, expense: ExpenseUpdate, user: User):
+        result = store.update_expense(expense_id, expense.model_dump(mode="json", exclude_unset=True), user)
         if not result:
             raise HTTPException(404, "Expense not found")
         return result
 
     @app.delete("/api/v1/expenses/{expense_id}", status_code=204)
-    def delete_expense(expense_id: str):
-        if not store.delete_expense(expense_id):
+    def delete_expense(expense_id: str, user: User):
+        if not store.delete_expense(expense_id, user):
             raise HTTPException(404, "Expense not found")
 
     # Imports are deliberately absent from the MCP tools: some providers (Oura, Strava)
     # forbid giving their API data to AI models, and calendars contain other people's details.
     @app.get("/api/v1/imports")
-    def get_imports(first_day: date, last_day: date):
-        return combine_sources(store.list_imports(first_day.isoformat(), last_day.isoformat(), ("event", "workout", "health")))
+    def get_imports(first_day: date, last_day: date, user: User):
+        return combine_sources(store.list_imports(first_day.isoformat(), last_day.isoformat(), ("event", "workout", "health"), user))
 
     @app.get("/api/v1/finance")
-    def get_finance(first_day: date, last_day: date):
+    def get_finance(first_day: date, last_day: date, user: User):
         """Balances and holdings are current; transactions are limited to the requested days."""
-        return {"accounts": store.list_imports("0001-01-01", "9999-12-31", ("account",)),
-                "holdings": store.list_imports("0001-01-01", "9999-12-31", ("holding",)),
-                "transactions": store.list_imports(first_day.isoformat(), last_day.isoformat(), ("transaction",))[::-1]}
+        return {"accounts": store.list_imports("0001-01-01", "9999-12-31", ("account",), user),
+                "holdings": store.list_imports("0001-01-01", "9999-12-31", ("holding",), user),
+                "transactions": store.list_imports(first_day.isoformat(), last_day.isoformat(), ("transaction",), user)[::-1]}
 
     @app.get("/api/v1/connections")
-    def get_connections():
-        return connections.status()
+    def get_connections(user: User):
+        return connections.status(user)
 
     @app.post("/api/v1/connections/{provider}/start")
-    def start_connection(provider: Provider):
+    def start_connection(provider: Provider, user: User):
         try:
-            return {"url": connections.start(provider)}
+            return {"url": connections.start(provider, user)}
         except ConnectorError as problem:
             raise HTTPException(409, str(problem)) from None
 
     @app.post("/api/v1/connections/{provider}/sync", status_code=204)
-    def sync_connection(provider: Provider):
-        error = connections.sync(provider)
+    def sync_connection(provider: Provider, user: User):
+        error = connections.sync(provider, user)
         if error:
             raise HTTPException(409, error)
 
     @app.delete("/api/v1/connections/{provider}", status_code=204)
-    def delete_connection(provider: Provider):
-        connections.disconnect(provider)
+    def delete_connection(provider: Provider, user: User):
+        connections.disconnect(provider, user)
 
     # Public by necessity: the browser arrives from Oura without a MyDay token. The
     # single-use state issued to an authenticated request is what authorizes it.
@@ -318,18 +430,18 @@ def create_app(
                             status, headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
 
     @app.put("/api/v1/imports/{source}", status_code=204)
-    def put_imports(source: DeviceSource, snapshot: ImportSnapshot):
+    def put_imports(source: DeviceSource, snapshot: ImportSnapshot, user: User):
         body = snapshot.model_dump(mode="json")
-        store.replace_imports(source, body["first_day"], body["last_day"], body["items"])
+        store.replace_imports(source, body["first_day"], body["last_day"], body["items"], user)
 
     @app.delete("/api/v1/imports/{source}", status_code=204)
-    def delete_imports(source: DeviceSource):
-        store.delete_imports(source)
+    def delete_imports(source: DeviceSource, user: User):
+        store.delete_imports(source, user)
 
     @app.get("/api/v1/today")
-    def get_today():
+    def get_today(user: User):
         today = datetime.now(timezone.utc).date().isoformat()
-        entries = [e for e in store.list(limit=200) if e["kind"] in ("event", "workout") and e["starts_at"] and e["starts_at"][:10] == today]
+        entries = [e for e in store.list(limit=200, user_id=user) if e["kind"] in ("event", "workout") and e["starts_at"] and e["starts_at"][:10] == today]
         return {"date_utc": today, "entries": entries}
 
     hosts = ["localhost:*", "127.0.0.1:*", "testserver"]

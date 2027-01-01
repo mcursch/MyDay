@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// Only the web dashboard write token is stored; never persist it in UserDefaults.
+/// Only the session token is stored, never the password; never persist it in UserDefaults.
 enum TokenVault {
     private static let service = "com.mcursch.myday.mobile"
     private static let account = "write-token"

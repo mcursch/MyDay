@@ -45,7 +45,8 @@ private struct RootView: View {
 
 private struct ConnectView: View {
     @ObservedObject var store: MyDayStore
-    @State private var input = ""
+    @State private var username = ""
+    @State private var password = ""
 
     var body: some View {
         NavigationStack {
@@ -53,21 +54,23 @@ private struct ConnectView: View {
                 Section {
                     Label("Your day, on every screen", systemImage: "leaf.fill")
                         .font(.title3.bold())
-                    Text("Connect to your private MyDay server. Entries added here appear on the website and in Claude after refreshing.")
+                    Text("Sign in with the account you created on the MyDay website.")
                         .foregroundStyle(.secondary)
                 }
-                Section("Dashboard write token") {
-                    SecureField("MyDay write token", text: $input)
-                        .textContentType(.password)
+                Section {
+                    TextField("Username", text: $username)
+                        .textContentType(.username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Button("Connect") {
-                        Task { if await store.connect(with: input) { input = "" } }
+                    SecureField("Password", text: $password)
+                        .textContentType(.password)
+                    Button("Sign in") {
+                        Task { if await store.signIn(username: username, password: password) { password = "" } }
                     }
-                    .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isRefreshing)
+                    .disabled(username.isEmpty || password.isEmpty || store.isRefreshing)
                 }
                 if let error = store.errorMessage { Section { Text(error).foregroundStyle(.red) } }
-                Section { Text("Use the write token from your MyDay web dashboard, not Claude's read-only token. It is saved in this iPhone's Keychain and sent over HTTPS.")
+                Section { Text("Your password is sent over HTTPS and not saved. This iPhone keeps only a session in its Keychain.")
                     .font(.footnote).foregroundStyle(.secondary) }
             }
             .navigationTitle("MyDay")
@@ -296,7 +299,7 @@ private struct SettingsView: View {
             ImportSettings(store: store)
             ServerConnections(store: store)
             Section("Account") {
-                Button("Change write token", role: .destructive) { store.disconnect() }
+                Button("Sign out", role: .destructive) { Task { await store.signOut() } }
             }
         }
         .navigationTitle("Settings")

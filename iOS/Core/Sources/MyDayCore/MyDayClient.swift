@@ -64,10 +64,10 @@ public enum MyDayError: Error, Equatable, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidURL: "MyDay requires a valid HTTPS server URL."
-        case .missingToken: "Enter your MyDay write token."
-        case .readOnlyToken: "This is a read-only token. Use the MyDay dashboard write token."
+        case .missingToken: "Sign in to MyDay."
+        case .readOnlyToken: "This sign-in cannot make changes."
         case .emptyTitle: "Enter a title."
-        case .unauthorized: "Access denied. Check your MyDay write token."
+        case .unauthorized: "Your session ended. Sign in again."
         case .server(let code): "MyDay returned HTTP \(code)."
         case .rejected(let reason): reason
         case .invalidResponse: "MyDay returned an unexpected response."
@@ -121,6 +121,22 @@ public struct MyDayClient: Sendable {
             guard seen.count > previousCount else { throw MyDayError.invalidResponse }
         }
         return entries
+    }
+
+    /// Exchanges a username and password for a session token. The password is never stored.
+    public static func signIn(baseURL: URL, username: String, password: String,
+                              transport: any HTTPTransport = LiveHTTPTransport()) async throws -> String {
+        struct Reply: Decodable { let token: String? }
+        // The sign-in endpoint ignores this placeholder; it only satisfies the client's non-empty rule.
+        let client = try MyDayClient(baseURL: baseURL, token: "sign-in", transport: transport)
+        let body = try JSONEncoder().encode(["username": username, "password": password, "client": "ios"])
+        let data = try await client.send(path: "api/v1/auth/login", method: "POST", body: body)
+        guard let token = try JSONDecoder().decode(Reply.self, from: data).token, !token.isEmpty else { throw MyDayError.invalidResponse }
+        return token
+    }
+
+    public func signOut() async throws {
+        _ = try await send(path: "api/v1/auth/logout", method: "POST")
     }
 
     public func requireWriteAccess() async throws {
@@ -177,7 +193,7 @@ public struct MyDayClient: Sendable {
         }
         let (data, response) = try await transport.data(for: request)
         if response.statusCode == 401 { throw MyDayError.unauthorized }
-        if response.statusCode == 409, let detail = try? JSONDecoder().decode([String: String].self, from: data)["detail"] {
+        if [403, 409, 429].contains(response.statusCode), let detail = try? JSONDecoder().decode([String: String].self, from: data)["detail"] {
             throw MyDayError.rejected(detail)
         }
         guard (200...299).contains(response.statusCode) else { throw MyDayError.server(response.statusCode) }

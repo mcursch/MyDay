@@ -23,9 +23,21 @@ export MYDAY_WRITE_TOKEN="$(python3 -c 'import secrets;print(secrets.token_urlsa
 .venv/bin/uvicorn myday.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open `http://127.0.0.1:8000` and enter the write token to view/add entries. Read token allows viewing only. Tokens remain in browser session storage, never in a URL or repository. HTTPS is required for remote use.
+Open `http://localhost:8000` and create your account, using the write token as the setup code. HTTPS is required for remote use.
+
+## Accounts
+
+- The first visit creates the single account; the setup code is `MYDAY_WRITE_TOKEN`. It takes ownership of all existing data. Public sign-up does not exist.
+- Until that account exists, both shared tokens keep working as before. Afterwards the write token is retired, and the read token works only for Claude's MCP endpoint.
+- The website uses an HttpOnly cookie; its changes must send `X-MyDay: 1`. The iPhone uses a bearer session token from `POST /api/v1/auth/login` with `"client":"ios"`. Sessions end after 60 idle days, on sign-out, or when the password changes.
+- After 10 failed sign-ins for a username, that username is paused for 15 minutes. Signed-in devices keep working.
+- Forgotten password, on the VPS: `docker compose -f compose.yaml -f compose.traefik.yaml exec myday python -m myday.reset_password`
+- Every row carries a `user_id`. MCP and the SnapTrade Personal key always act for the first account.
 
 ## API example
+
+These use the shared tokens, which work only before the account exists. Afterwards send a session token instead.
+
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/entries   -H "Authorization: Bearer $MYDAY_WRITE_TOKEN"   -H 'Content-Type: application/json'   -d '{"kind":"event","title":"Team meeting","details":"Discuss roadmap","starts_at":"2027-01-01T14:00:00Z"}'

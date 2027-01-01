@@ -42,6 +42,16 @@ class Store:
                 synced_at TEXT NOT NULL, PRIMARY KEY (user_id, source, external_id)
             )""")
             db.execute("CREATE INDEX IF NOT EXISTS imports_day ON imports(user_id, day)")
+            for table in ("entries", "expenses"):
+                if "user_id" not in {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN user_id TEXT NOT NULL DEFAULT '{OWNER}'")
+            db.execute("""CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, created_at TEXT NOT NULL
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, label TEXT NOT NULL,
+                created_at TEXT NOT NULL, expires_at TEXT NOT NULL
+            )""")
             db.execute("""CREATE TABLE IF NOT EXISTS connections (
                 user_id TEXT NOT NULL, provider TEXT NOT NULL, secret TEXT NOT NULL,
                 last_sync TEXT, error TEXT, PRIMARY KEY (user_id, provider)
@@ -54,76 +64,76 @@ class Store:
 
     @staticmethod
     def as_dict(row):
-        return {**dict(row), "completed": bool(row["completed"])}
+        return {**{k: row[k] for k in row.keys() if k != "user_id"}, "completed": bool(row["completed"])}
 
-    def list(self, kind=None, limit=100, offset=0):
-        sql = "SELECT * FROM entries"
-        args = []
+    def list(self, kind=None, limit=100, offset=0, user_id=OWNER):
+        sql = "SELECT * FROM entries WHERE user_id = ?"
+        args = [user_id]
         if kind:
-            sql += " WHERE kind = ?"
+            sql += " AND kind = ?"
             args.append(kind)
         sql += " ORDER BY COALESCE(starts_at, created_at) DESC, id DESC LIMIT ? OFFSET ?"
         args.extend((limit, offset))
         with self.connect() as db:
             return [self.as_dict(row) for row in db.execute(sql, args)]
 
-    def get(self, entry_id):
+    def get(self, entry_id, user_id=OWNER):
         with self.connect() as db:
-            row = db.execute("SELECT * FROM entries WHERE id = ?", (entry_id,)).fetchone()
+            row = db.execute("SELECT * FROM entries WHERE id = ? AND user_id = ?", (entry_id, user_id)).fetchone()
             return self.as_dict(row) if row else None
 
-    def create(self, data):
+    def create(self, data, user_id=OWNER):
         entry_id, now = str(uuid4()), utc_now()
         with self.connect() as db:
-            db.execute("INSERT INTO entries (id,kind,title,details,starts_at,completed,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
-                (entry_id, data["kind"], data["title"], data.get("details", ""), data.get("starts_at"), False, now, now))
-        return self.get(entry_id)
+            db.execute("INSERT INTO entries (id,kind,title,details,starts_at,completed,created_at,updated_at,user_id) VALUES (?,?,?,?,?,?,?,?,?)",
+                (entry_id, data["kind"], data["title"], data.get("details", ""), data.get("starts_at"), False, now, now, user_id))
+        return self.get(entry_id, user_id)
 
-    def update(self, entry_id, fields):
-        if not self.get(entry_id):
+    def update(self, entry_id, fields, user_id=OWNER):
+        if not self.get(entry_id, user_id):
             return None
         if fields:
             fields = {**fields, "updated_at": utc_now()}
             assignment = ", ".join(f"{column} = ?" for column in fields)
             with self.connect() as db:
-                db.execute(f"UPDATE entries SET {assignment} WHERE id = ?", (*fields.values(), entry_id))
-        return self.get(entry_id)
+                db.execute(f"UPDATE entries SET {assignment} WHERE id = ? AND user_id = ?", (*fields.values(), entry_id, user_id))
+        return self.get(entry_id, user_id)
 
-    def delete(self, entry_id):
+    def delete(self, entry_id, user_id=OWNER):
         with self.connect() as db:
-            cur = db.execute("DELETE FROM entries WHERE id = ?", (entry_id,))
+            cur = db.execute("DELETE FROM entries WHERE id = ? AND user_id = ?", (entry_id, user_id))
             return cur.rowcount > 0
 
-    def list_expenses(self, limit=100, offset=0):
+    def list_expenses(self, limit=100, offset=0, user_id=OWNER):
         with self.connect() as db:
             return [dict(row) for row in db.execute(
-                "SELECT * FROM expenses ORDER BY spent_on DESC, created_at DESC, id DESC LIMIT ? OFFSET ?", (limit, offset))]
+                "SELECT id, title, amount_cents, category, spent_on, notes, created_at, updated_at FROM expenses WHERE user_id = ? ORDER BY spent_on DESC, created_at DESC, id DESC LIMIT ? OFFSET ?", (user_id, limit, offset))]
 
-    def get_expense(self, expense_id):
+    def get_expense(self, expense_id, user_id=OWNER):
         with self.connect() as db:
-            row = db.execute("SELECT * FROM expenses WHERE id = ?", (expense_id,)).fetchone()
+            row = db.execute("SELECT id, title, amount_cents, category, spent_on, notes, created_at, updated_at FROM expenses WHERE id = ? AND user_id = ?", (expense_id, user_id)).fetchone()
             return dict(row) if row else None
 
-    def create_expense(self, data):
+    def create_expense(self, data, user_id=OWNER):
         expense_id, now = str(uuid4()), utc_now()
         with self.connect() as db:
-            db.execute("INSERT INTO expenses (id,title,amount_cents,category,spent_on,notes,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
-                (expense_id, data["title"], data["amount_cents"], data["category"], data["spent_on"], data["notes"], now, now))
-        return self.get_expense(expense_id)
+            db.execute("INSERT INTO expenses (id,title,amount_cents,category,spent_on,notes,created_at,updated_at,user_id) VALUES (?,?,?,?,?,?,?,?,?)",
+                (expense_id, data["title"], data["amount_cents"], data["category"], data["spent_on"], data["notes"], now, now, user_id))
+        return self.get_expense(expense_id, user_id)
 
-    def update_expense(self, expense_id, fields):
-        if not self.get_expense(expense_id):
+    def update_expense(self, expense_id, fields, user_id=OWNER):
+        if not self.get_expense(expense_id, user_id):
             return None
         if fields:
             fields = {**fields, "updated_at": utc_now()}
             assignment = ", ".join(f"{column} = ?" for column in fields)
             with self.connect() as db:
-                db.execute(f"UPDATE expenses SET {assignment} WHERE id = ?", (*fields.values(), expense_id))
-        return self.get_expense(expense_id)
+                db.execute(f"UPDATE expenses SET {assignment} WHERE id = ? AND user_id = ?", (*fields.values(), expense_id, user_id))
+        return self.get_expense(expense_id, user_id)
 
-    def delete_expense(self, expense_id):
+    def delete_expense(self, expense_id, user_id=OWNER):
         with self.connect() as db:
-            return db.execute("DELETE FROM expenses WHERE id = ?", (expense_id,)).rowcount > 0
+            return db.execute("DELETE FROM expenses WHERE id = ? AND user_id = ?", (expense_id, user_id)).rowcount > 0
 
     def replace_imports(self, source, first_day, last_day, items, user_id=OWNER):
         """Make stored rows for these days match the source exactly, including its deletions."""
@@ -178,6 +188,52 @@ class Store:
     def delete_connection(self, provider, user_id=OWNER):
         with self.connect() as db:
             db.execute("DELETE FROM connections WHERE user_id = ? AND provider = ?", (user_id, provider))
+
+    def all_connections(self):
+        with self.connect() as db:
+            return [(r["user_id"], r["provider"]) for r in db.execute("SELECT user_id, provider FROM connections")]
+
+    def has_users(self):
+        with self.connect() as db:
+            return db.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
+
+    def create_first_user(self, username, password):
+        """Takes ownership of everything saved before accounts existed. False if an account already exists."""
+        with self.connect() as db:
+            return db.execute("""INSERT INTO users (id, username, password, created_at)
+                SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM users)""", (OWNER, username, password, utc_now())).rowcount == 1
+
+    def find_user(self, username):
+        with self.connect() as db:
+            return db.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+
+    def get_user(self, user_id):
+        with self.connect() as db:
+            return db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+    def set_password(self, user_id, password):
+        """Also signs out every device, in case the old password was known to someone else."""
+        with self.connect() as db:
+            db.execute("UPDATE users SET password = ? WHERE id = ?", (password, user_id))
+            db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+
+    def add_session(self, token_hash, user_id, label, expires_at):
+        with self.connect() as db:
+            db.execute("DELETE FROM sessions WHERE expires_at < ?", (datetime.now(timezone.utc).isoformat(),))
+            db.execute("INSERT INTO sessions VALUES (?,?,?,?,?)", (token_hash, user_id, label, utc_now(), expires_at))
+
+    def use_session(self, token_hash, new_expiry):
+        with self.connect() as db:
+            row = db.execute("SELECT user_id, expires_at FROM sessions WHERE token_hash = ?", (token_hash,)).fetchone()
+            if not row or row["expires_at"] < datetime.now(timezone.utc).isoformat():
+                return None
+            if row["expires_at"][:10] != new_expiry[:10]:  # Extend at most once a day.
+                db.execute("UPDATE sessions SET expires_at = ? WHERE token_hash = ?", (new_expiry, token_hash))
+            return row["user_id"]
+
+    def delete_session(self, token_hash):
+        with self.connect() as db:
+            db.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
 
 
 def combine_sources(rows):

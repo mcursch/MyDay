@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { send } from "../api";
 import { dayOffset, ImportedItem } from "./Imported";
 
 type Summary = { accounts: ImportedItem[]; holdings: ImportedItem[]; transactions: ImportedItem[] };
@@ -8,16 +9,16 @@ function money(amount: number, currency = "USD") {
 }
 
 /** Read-only balances, holdings and bank activity. Kept apart from typed expenses so nothing is counted twice. */
-function Accounts({ token, refreshKey }: { token: string; refreshKey: number }) {
+function Accounts({ refreshKey }: { refreshKey: number }) {
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     let current = true;
-    fetch(`/api/v1/finance?first_day=${dayOffset(-30)}&last_day=${dayOffset(1)}`, { headers: { Authorization: `Bearer ${token}` } })
+    send(`/api/v1/finance?first_day=${dayOffset(-30)}&last_day=${dayOffset(1)}`)
       .then(r => { if (!r.ok) throw new Error(); return r.json() as Promise<Summary>; })
       .then(d => { if (current) { setData(d); setError(""); } }, () => { if (current) setError("Could not load accounts"); });
     return () => { current = false; };
-  }, [token, refreshKey]);
+  }, [refreshKey]);
 
   if (error) return <div className="error" role="alert">{error}</div>;
   if (!data || data.accounts.length + data.holdings.length + data.transactions.length === 0) return null;
