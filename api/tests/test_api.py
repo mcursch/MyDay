@@ -73,6 +73,7 @@ def test_mcp_authenticated_initialize_and_list(tmp_path):
         assert tools.status_code == 200, tools.text
         tool_list = tools.json()["result"]["tools"]
         assert {t["name"] for t in tool_list} >= {"today_summary", "list_entries", "show_myday"}
+        assert all(t["annotations"]["readOnlyHint"] is True for t in tool_list)
         widget_tool = next(t for t in tool_list if t["name"] == "show_myday")
         assert widget_tool["_meta"]["ui"]["resourceUri"] == "ui://myday/dashboard.html"
         resource = c.post("/mcp/", headers=headers, json={"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "ui://myday/dashboard.html"}})

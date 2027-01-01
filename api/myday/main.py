@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .auth import IDLE_DAYS, Auth, TooManyAttempts, hash_password, token_hash
@@ -213,13 +214,15 @@ def create_app(
     connections = connections or Connections(store, public_host=public_host)
     auth = Auth(store)
     mcp = MCPServer("MyDay", instructions="Read the user's MyDay events, workouts, and journal entries. Do not infer missing records.")
+    # Lets Claude and its phone widgets load data without asking for a tap each time.
+    read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
-    @mcp.tool()
+    @mcp.tool(annotations=read_only)
     def list_entries(kind: Kind | None = None, limit: int = 30) -> list[dict]:
         """List MyDay entries (event, workout, or journal). Read only."""
         return store.list(kind=kind, limit=max(1, min(limit, 100)))
 
-    @mcp.tool()
+    @mcp.tool(annotations=read_only)
     def today_summary() -> dict:
         """List today's MyDay events and workouts in UTC. Read only."""
         today = datetime.now(timezone.utc).date().isoformat()
@@ -228,7 +231,7 @@ def create_app(
 
     widget_uri = "ui://myday/dashboard.html"
 
-    @mcp.tool(meta={"ui": {"resourceUri": widget_uri}})
+    @mcp.tool(annotations=read_only, meta={"ui": {"resourceUri": widget_uri}})
     def show_myday() -> dict:
         """Open the interactive MyDay dashboard inside Claude. Read only."""
         return {"entries": store.list(limit=100)}
