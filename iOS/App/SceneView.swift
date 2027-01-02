@@ -91,6 +91,7 @@ struct SceneView: View {
             for n in 0..<46 {
                 let x = Art.scatter(n, 1) * size.width, y = Art.scatter(n, 2) * (sky + (size.height - sky) * 0.3)
                 if y > sky, abs(x - size.width / 2) < size.width * 0.34 { continue }
+                if sky > 0, y > 14, y < sky + 12 { continue } // Dots between the words look like punctuation.
                 let twinkle = time.map { 0.62 + 0.38 * sin($0 * 1.2 + Double(n) * 2.1) } ?? 1
                 context.fill(circle(x, y, 0.5 + Art.scatter(n, 3) * 0.9), with: .color(.white.opacity(c.stars * twinkle)))
             }

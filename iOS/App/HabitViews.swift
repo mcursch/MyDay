@@ -141,7 +141,7 @@ private struct HabitCard: View {
                     }
                     Spacer(minLength: 0)
                     TreeView(colors: look.scene, bloom: habit.progress()).frame(width: 52, height: 48)
-                        .grayscale(look.theme == .mono ? 1 : 0).animation(.spring(duration: 0.8), value: habit.progress())
+                        .grayscale(look.theme == .mono ? 1 : 0).brightness(look.theme == .mono ? 0.2 : 0).animation(.spring(duration: 0.8), value: habit.progress())
                 }
             }
             .padding(12)
