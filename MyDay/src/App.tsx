@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useState, useRef } from "react";
 import Accounts from "./components/Accounts";
 import Connections from "./components/Connections";
 import Habits from "./components/Habits";
+import ProgressGrid from "./components/ProgressGrid";
 import Hero from "./components/Hero";
 import Water from "./components/Water";
 import { useHabits } from "./habits";
@@ -187,6 +188,7 @@ function App() {
         <>
           {error && <div className="error" role="alert">{error}</div>}
           <div className="today"><Habits state={habits} /><Water state={habits} /></div>
+          <ProgressGrid state={habits} />
           <section className="grid" aria-label="Your day">
             {kinds.map(({ kind: entryKind, label, icon }) => (
               <article className={`card ${entryKind}`} key={entryKind}>

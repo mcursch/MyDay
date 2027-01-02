@@ -31,7 +31,7 @@ final class HabitTests: XCTestCase {
         let json = #"{"streak":4,"habits":[{"id":"\#(id)","title":"Water","icon":"water","unit":"glasses","target":8.0,"streak":2,"week":{"2027-01-10":{"amount":3.0,"done":false}}}]}"#
         let report = try await client { request in
             XCTAssertEqual(request.url?.path, "/api/v1/habits")
-            XCTAssertEqual(request.url?.query, "today=2027-01-10&days=182")
+            XCTAssertEqual(request.url?.query, "today=2027-01-10")
             return json
         }.habits(today: day)
         XCTAssertEqual(report.streak, 4)
@@ -52,7 +52,7 @@ final class HabitTests: XCTestCase {
         XCTAssertEqual(try habit(unit: "once", target: 1, amount: 1, done: true).status(on: day), "Done")
     }
 
-    func testGridEndsTodayAndCountsGoalsMet() throws {
+    func testGridEndsToday() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = Locale(identifier: "en_US")
         calendar.timeZone = .current
@@ -68,14 +68,22 @@ final class HabitTests: XCTestCase {
         grid = HabitGrid(today: day, calendar: calendar)
         XCTAssertEqual(grid.columns.last?.first, "2027-01-04")
         XCTAssertEqual(grid.columns.last?.count, 7)
+    }
 
-        let partly = try habit(unit: "min", target: 20, amount: 5, done: false)
-        XCTAssertEqual(partly.level(on: "2027-01-10"), 0.25)
-        XCTAssertEqual(partly.level(on: "2027-01-09"), 0)
-        XCTAssertEqual(grid.met(partly), 0)
-        XCTAssertEqual(grid.met(partly.setting(20, on: day)), 1)
-        // Met under an earlier, lower goal.
-        XCTAssertEqual(try habit(unit: "min", target: 60, amount: 20, done: true).level(on: "2027-01-10"), 1)
+    func testProgressStages() throws {
+        let stages = (0...6).map { HabitReport.Progress(done: $0, total: 6).stage }
+        XCTAssertEqual(stages, [0, 1, 2, 2, 3, 3, 4])
+        XCTAssertEqual(HabitReport.Progress(done: 1, total: 1).stage, 4)
+        XCTAssertEqual(HabitReport.Progress(done: 0, total: 0).stage, 0)
+
+        let json = #"{"streak":1,"progress":{"2027-01-09":{"done":1,"total":1}},"habits":[{"id":"\#(id)","title":"Water","icon":"water","unit":"glasses","target":8,"streak":1,"week":{}}]}"#
+        var report = try JSONDecoder().decode(HabitReport.self, from: Data(json.utf8))
+        XCTAssertEqual(report.progress(on: "2027-01-09", today: day).stage, 4)
+        XCTAssertEqual(report.progress(on: "2027-01-08", today: day).stage, 0)
+        XCTAssertEqual(report.progress(on: "2027-01-10", today: day).stage, 0)
+        report.habits[0] = report.habits[0].setting(8, on: day)
+        XCTAssertEqual(report.progress(on: "2027-01-10", today: day).stage, 4, "A tap shows before the server answers")
+        XCTAssertEqual(report.stages(in: HabitGrid(today: day), today: day).joined().suffix(3), [0, 4, 4])
     }
 
     func testChangesSendTheRightRequests() async throws {

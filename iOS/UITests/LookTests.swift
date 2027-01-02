@@ -32,6 +32,10 @@ final class LookTests: XCTestCase {
         button(app, "Meditation").tap()
         XCTAssertTrue(button(app, "Meditation, 10m / 10m").waitForExistence(timeout: 5))
         try shoot("2-habits")
+        let progress = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Progress grid: 2 of 6 done today")).firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !progress.isHittable { app.swipeUp(velocity: .slow) }
+        try shoot("3-progress")
         let pour = app.buttons["Pour a glass"]
         for _ in 0..<4 where !pour.isHittable { app.swipeUp() }
         for _ in 0..<5 { pour.tap() }
@@ -41,10 +45,6 @@ final class LookTests: XCTestCase {
         pour.tap()
         XCTAssertTrue(app.staticTexts["5 of 8 glasses"].waitForExistence(timeout: 5))
         try shoot("3-water")
-        let goals = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Read, goal met on")).firstMatch
-        for _ in 0..<5 where !goals.isHittable { app.swipeUp() }
-        XCTAssertTrue(goals.isHittable)
-        try shoot("3-goals")
         for _ in 0..<7 { app.swipeDown() }
         XCTAssertTrue(app.buttons["Settings"].isHittable)
         XCTAssertFalse(app.buttons["Add entry"].exists)
@@ -84,8 +84,6 @@ final class LookTests: XCTestCase {
             if scene == "day" || scene == "dusk" {
                 app.swipeUp()
                 try shoot("9-\(scene)-habits")
-                app.swipeUp(); app.swipeUp()
-                try shoot("9-\(scene)-goals")
                 for _ in 0..<5 { app.swipeDown() }
             }
             if theme == "mono" { continue }

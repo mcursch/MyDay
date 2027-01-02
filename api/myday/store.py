@@ -1,6 +1,7 @@
 """Small, single-user SQLite store for day entries."""
 from __future__ import annotations
 
+from collections import Counter
 import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
@@ -194,21 +195,27 @@ class Store:
         with self.connect() as db:
             return db.execute("DELETE FROM expenses WHERE id = ? AND user_id = ?", (expense_id, user_id)).rowcount > 0
 
-    def list_habits(self, today: date, user_id=OWNER, days=7):
-        """Habits with the last `days` days of amounts, under `week`. `today` is the user's own calendar day."""
+    def list_habits(self, today: date, user_id=OWNER):
+        """Habits with the last week of amounts, and a year of how many were done each day. `today` is the user's own calendar day."""
         with self.connect() as db:
-            habits = [dict(r) for r in db.execute("SELECT id, title, icon, unit, target FROM habits WHERE user_id = ? ORDER BY created_at, id", (user_id,))]
+            habits = [dict(r) for r in db.execute("SELECT id, title, icon, unit, target, created_at FROM habits WHERE user_id = ? ORDER BY created_at, id", (user_id,))]
             rows = db.execute("""SELECT habit_id, day, amount, amount >= habit_days.target AS done FROM habit_days
                 JOIN habits ON habits.id = habit_id WHERE user_id = ? AND day <= ?""", (user_id, today.isoformat())).fetchall()
-        first = (today - timedelta(days=days - 1)).isoformat()
+        week_ago = (today - timedelta(days=6)).isoformat()
+        # A habit counts from the day it was added, or an earlier day it was logged for. Before that it was not missed.
+        starts = {h["id"]: min(h.pop("created_at")[:10], today.isoformat()) for h in habits}
         done = {}
         week = {}
         for r in rows:
+            starts[r["habit_id"]] = min(starts[r["habit_id"]], r["day"])
             if r["done"]:
                 done.setdefault(r["habit_id"], set()).add(r["day"])
-            if r["day"] >= first:
+            if r["day"] >= week_ago:
                 week.setdefault(r["habit_id"], {})[r["day"]] = {"amount": r["amount"], "done": bool(r["done"])}
-        return {"streak": streak(set().union(*done.values()), today),
+        counts = Counter(day for days in done.values() for day in days)
+        year_ago = (today - timedelta(days=370)).isoformat()
+        progress = {day: {"done": count, "total": sum(start <= day for start in starts.values())} for day, count in sorted(counts.items()) if day >= year_ago}
+        return {"streak": streak(set().union(*done.values()), today), "progress": progress,
                 "habits": [{**h, "streak": streak(done.get(h["id"], set()), today), "week": week.get(h["id"], {})} for h in habits]}
 
     def create_habit(self, data, user_id=OWNER):

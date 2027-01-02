@@ -147,8 +147,8 @@ private struct TodayView: View {
                 let imported = store.imports.filter { $0.day == Expense.day(from: .now) && $0.kind == "workout" }
                 let events = store.events.filter(\.isToday)
                 HabitsPanel(store: store)
+                ProgressPanel(store: store)
                 WaterPanel(store: store)
-                GoalsPanel(store: store)
                 if !imported.isEmpty {
                     Panel(title: "From your apps") {
                         ForEach(imported) { ImportedRow(item: $0) }

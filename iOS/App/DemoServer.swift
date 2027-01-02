@@ -45,18 +45,19 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
     private var report: [String: Any] {
         let list = habits.enumerated().map { n, habit -> [String: Any] in
             var week: [String: Any] = [:]
-            for back in 1...181 where back != habit.streak + 1 {
-                // Past the streak: mostly done, sometimes partly, sometimes not at all.
-                let luck = back <= habit.streak ? 0 : (back * back * 7 + back * (n + 3) * 13 + n * 31) % 10
-                guard luck < 8, luck < 6 || habit.target > 1 else { continue }
-                week[Expense.day(from: day(-back))] = ["amount": luck < 6 ? habit.target : habit.target / 2, "done": luck < 6] as [String: Any]
-            }
+            for back in 1...6 where back <= habit.streak { week[Expense.day(from: day(-back))] = ["amount": habit.target, "done": true] as [String: Any] }
             let amount = amounts[id(n)] ?? 0
             if amount > 0 { week[Expense.day(from: .now)] = ["amount": amount, "done": amount >= habit.target] as [String: Any] }
             return ["id": id(n), "title": habit.title, "icon": habit.icon, "unit": habit.unit, "target": habit.target,
                     "streak": habit.streak + (amount >= habit.target ? 1 : 0), "week": week]
         }
-        return ["streak": 47, "habits": list]
+        var progress: [String: Any] = [:]
+        for back in 1...181 {
+            let luck = (back * back * 7 + back * 13) % 11
+            let done = back < 7 ? habits.filter { back <= $0.streak }.count : back > 130 ? min(6, luck / 2) : [6, 6, 5, 4, 6, 3, 2, 5, 6, 1, 0][luck]
+            if done > 0 { progress[Expense.day(from: day(-back))] = ["done": done, "total": 6] }
+        }
+        return ["streak": 47, "habits": list, "progress": progress]
     }
 
     private var entries: [[String: Any]] {

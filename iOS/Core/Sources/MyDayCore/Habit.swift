@@ -45,7 +45,7 @@ public struct Habit: Decodable, Identifiable, Sendable, Equatable {
     public let unit: HabitFields.Unit
     public let target: Double
     public let streak: Int
-    /// The days asked for, by yyyy-MM-dd. Days without progress are missing.
+    /// The last seven days, by yyyy-MM-dd. Days without progress are missing.
     public private(set) var week: [String: Day]
 
     public var fields: HabitFields { HabitFields(title: title, icon: icon, unit: unit, target: target) }
@@ -69,12 +69,6 @@ public struct Habit: Decodable, Identifiable, Sendable, Equatable {
         }
     }
 
-    /// For the grid, by yyyy-MM-dd: 0 for nothing, 1 for a goal met, and between for a part of it.
-    public func level(on key: String) -> Double {
-        guard let day = week[key] else { return 0 }
-        return day.done ? 1 : Swift.min(0.99, day.amount / target)
-    }
-
     public func setting(_ amount: Double, on day: Date) -> Habit {
         var copy = self
         copy.week[Expense.day(from: day)] = Day(amount: amount, done: amount >= target)
@@ -83,9 +77,31 @@ public struct Habit: Decodable, Identifiable, Sendable, Equatable {
 }
 
 public struct HabitReport: Decodable, Sendable, Equatable {
+    public struct Progress: Codable, Sendable, Equatable {
+        public let done: Int
+        public let total: Int
+
+        /// 0 for nothing, then a third at a time up to 3, and 4 only when every habit is done.
+        public var stage: Int { total < 1 || done < 1 ? 0 : done >= total ? 4 : 1 + done * 3 / total }
+    }
+
     /// Days in a row with at least one habit done.
     public let streak: Int
     public var habits: [Habit]
+    /// By yyyy-MM-dd. Days with nothing done are missing. Nil from a server that does not send it yet.
+    public let progress: [String: Progress]?
+
+    /// Today is counted from the habits themselves, so a tap shows at once.
+    public func progress(on key: String, today: Date = .now) -> Progress {
+        key == Expense.day(from: today) ? Progress(done: habits.filter { $0.isDone(on: today) }.count, total: habits.count)
+            : progress?[key] ?? Progress(done: 0, total: habits.count)
+    }
+
+    /// The stage of every day in the grid, in its columns.
+    public func stages(in grid: HabitGrid, today: Date = .now) -> [[Int]] {
+        let key = Expense.day(from: today), now = progress(on: key, today: today).stage
+        return grid.columns.map { days in days.map { $0 == key ? now : progress?[$0]?.stage ?? 0 } }
+    }
 
     public var doneToday: Int { habits.filter { $0.isDone() }.count }
     /// Ten for each habit done today, as on the website.
@@ -120,14 +136,11 @@ public struct HabitGrid: Sendable, Equatable {
         self.columns = columns
         self.months = months
     }
-
-    public func met(_ habit: Habit) -> Int { columns.joined().filter { habit.level(on: $0) == 1 }.count }
 }
 
 extension MyDayClient {
     public func habits(today: Date = .now) async throws -> HabitReport {
-        let data = try await send(path: "api/v1/habits", query: [
-            URLQueryItem(name: "today", value: Expense.day(from: today)), URLQueryItem(name: "days", value: String(HabitGrid.weeks * 7))])
+        let data = try await send(path: "api/v1/habits", query: [URLQueryItem(name: "today", value: Expense.day(from: today))])
         return try JSONDecoder().decode(HabitReport.self, from: data)
     }
 

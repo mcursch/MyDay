@@ -6,7 +6,9 @@ export const icons = ["water", "gym", "sleep", "sun", "leaf", "work", "savings",
 export const units = { once: "Just once", glasses: "glasses", min: "minutes", hours: "hours", pages: "pages", times: "times" };
 export type HabitFields = { title: string; icon: typeof icons[number]; unit: keyof typeof units; target: number };
 export type Habit = HabitFields & { id: string; streak: number; week: Record<string, { amount: number; done: boolean }> };
-type Report = { streak: number; habits: Habit[] };
+/** Days with nothing done are missing. */
+export type Progress = Record<string, { done: number; total: number }>;
+type Report = { streak: number; habits: Habit[]; progress?: Progress };
 type Timer = { id: string; start: number };
 
 export const starters: HabitFields[] = [
@@ -108,6 +110,6 @@ export function useHabits(signedIn: boolean, refreshKey: number) {
     return change(`/${habit.id}`, "DELETE");
   }
 
-  return { habits: report?.habits ?? null, streak: report?.streak ?? 0, error, timer, toggleTimer, setAmount, add, save, remove };
+  return { habits: report?.habits ?? null, streak: report?.streak ?? 0, progress: report?.progress ?? {} as Progress, error, timer, toggleTimer, setAmount, add, save, remove };
 }
 export type HabitsState = ReturnType<typeof useHabits>;

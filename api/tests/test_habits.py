@@ -21,7 +21,7 @@ def test_habit_crud_and_validation(tmp_path):
     with client(tmp_path) as c:
         assert c.get(f"{URL}?today=2027-01-10").status_code == 401
         assert c.get(URL, headers=READ).status_code == 422
-        assert habits(c) == {"streak": 0, "habits": []}
+        assert habits(c) == {"streak": 0, "progress": {}, "habits": []}
         assert c.post(URL, headers=READ, json={"title": "No"}).status_code == 401
         for bad in ({"title": ""}, {"target": 0}, {"unit": "miles"}, {"icon": "<svg>"}):
             assert c.post(URL, headers=WRITE, json={"title": "Bad", **bad}).status_code == 422
@@ -36,7 +36,7 @@ def test_habit_crud_and_validation(tmp_path):
         assert habits(c)["habits"][0]["week"] == {"2027-01-10": {"amount": 1, "done": True}}
         assert c.delete(f"{URL}/{habit}", headers=WRITE).status_code == 204
         assert c.delete(f"{URL}/{habit}", headers=WRITE).status_code == 404
-        assert habits(c) == {"streak": 0, "habits": []}
+        assert habits(c) == {"streak": 0, "progress": {}, "habits": []}
 
 
 def test_streaks(tmp_path):
@@ -60,12 +60,18 @@ def test_streaks(tmp_path):
         assert habits(c)["habits"][0]["streak"] == 1
 
 
-def test_longer_history(tmp_path):
+def test_daily_progress_counts_each_habit_done(tmp_path):
     with client(tmp_path) as c:
-        habit = make(c)
-        for day in ("2026-07-13", "2026-07-12", "2027-01-03"):
-            log(c, habit, day, 2)
-        ask = lambda days: c.get(f"{URL}?today=2027-01-10&days={days}", headers=READ)
-        assert habits(c)["habits"][0]["week"] == {}
-        assert sorted(ask(182).json()["habits"][0]["week"]) == ["2026-07-13", "2027-01-03"]
-        assert ask(6).status_code == ask(372).status_code == 422
+        far = "2099-06-15"  # After both habits were added.
+        water, read = make(c), make(c, title="Read", unit="pages", target=10)
+        log(c, water, "2099-06-14", 2)
+        log(c, water, far, 2)
+        log(c, read, far, 9)
+        assert habits(c, far)["progress"] == {"2099-06-14": {"done": 1, "total": 2}, far: {"done": 1, "total": 2}}
+        log(c, read, far, 10)
+        assert habits(c, far)["progress"][far] == {"done": 2, "total": 2}
+        # Before a habit existed it was not missed; a day logged for it still counts.
+        log(c, water, "2020-01-02", 2)
+        assert habits(c, "2020-01-03")["progress"] == {"2020-01-02": {"done": 1, "total": 1}}
+        # Only the last year is sent.
+        assert "2020-01-02" not in habits(c, far)["progress"]

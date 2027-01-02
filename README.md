@@ -52,7 +52,7 @@ Types: `event`, `workout`, `journal`. `GET /api/v1/entries?kind=journal&limit=50
 
 Expenses live at `/api/v1/expenses` with the same list, get, create, `PATCH`, and `DELETE` pattern: `title`, `amount_cents` (whole US cents), `category`, `spent_on` (`YYYY-MM-DD`), and `notes`. They are deliberately not an entry `kind`, because iPhone builds up to 12.1 cannot decode unknown kinds. Claude's MCP tools do not return expenses.
 
-Habits live at `/api/v1/habits`. `GET` needs `?today=YYYY-MM-DD` (the client's own date) and returns each habit with its streak and last seven days (`&days=182` asks for more, up to 371); `POST` creates, `PUT /{id}` replaces, `DELETE /{id}` removes it with its history. `PUT /{id}/days/{day}` with `{"amount": 3}` sets that day's total. Claude's MCP tools do not return habits.
+Habits live at `/api/v1/habits`. `GET` needs `?today=YYYY-MM-DD` (the client's own date) and returns each habit with its streak and last seven days, plus `progress`: how many habits were done out of how many, for each day of the last year with any done; `POST` creates, `PUT /{id}` replaces, `DELETE /{id}` removes it with its history. `PUT /{id}/days/{day}` with `{"amount": 3}` sets that day's total. Claude's MCP tools do not return habits.
 
 ## Connected apps
 
