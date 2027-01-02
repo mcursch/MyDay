@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -14,6 +14,15 @@ OWNER = "owner"
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def streak(days: set[str], today: date) -> int:
+    """Days in a row up to today. An unfinished today does not break it until tomorrow."""
+    day = today if today.isoformat() in days else today - timedelta(days=1)
+    count = 0
+    while day.isoformat() in days:
+        count, day = count + 1, day - timedelta(days=1)
+    return count
 
 
 class Store:
@@ -65,6 +74,14 @@ class Store:
             db.execute("""CREATE TABLE IF NOT EXISTS balances (
                 user_id TEXT NOT NULL, source TEXT NOT NULL, account TEXT NOT NULL, at TEXT NOT NULL,
                 value REAL NOT NULL, currency TEXT NOT NULL, estimated INTEGER NOT NULL, PRIMARY KEY (user_id, source, account, at)
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS habits (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, icon TEXT NOT NULL,
+                unit TEXT NOT NULL, target REAL NOT NULL, created_at TEXT NOT NULL
+            )""")
+            # Each day keeps the target it was judged by, so changing a goal never rewrites a streak.
+            db.execute("""CREATE TABLE IF NOT EXISTS habit_days (
+                habit_id TEXT NOT NULL, day TEXT NOT NULL, amount REAL NOT NULL, target REAL NOT NULL, PRIMARY KEY (habit_id, day)
             )""")
             db.execute("""CREATE TABLE IF NOT EXISTS connections (
                 user_id TEXT NOT NULL, provider TEXT NOT NULL, secret TEXT NOT NULL,
@@ -176,6 +193,53 @@ class Store:
     def delete_expense(self, expense_id, user_id=OWNER):
         with self.connect() as db:
             return db.execute("DELETE FROM expenses WHERE id = ? AND user_id = ?", (expense_id, user_id)).rowcount > 0
+
+    def list_habits(self, today: date, user_id=OWNER):
+        """Habits with the last week of amounts. `today` is the user's own calendar day."""
+        with self.connect() as db:
+            habits = [dict(r) for r in db.execute("SELECT id, title, icon, unit, target FROM habits WHERE user_id = ? ORDER BY created_at, id", (user_id,))]
+            rows = db.execute("""SELECT habit_id, day, amount, amount >= habit_days.target AS done FROM habit_days
+                JOIN habits ON habits.id = habit_id WHERE user_id = ? AND day <= ?""", (user_id, today.isoformat())).fetchall()
+        week_ago = (today - timedelta(days=6)).isoformat()
+        done = {}
+        week = {}
+        for r in rows:
+            if r["done"]:
+                done.setdefault(r["habit_id"], set()).add(r["day"])
+            if r["day"] >= week_ago:
+                week.setdefault(r["habit_id"], {})[r["day"]] = {"amount": r["amount"], "done": bool(r["done"])}
+        return {"streak": streak(set().union(*done.values()), today),
+                "habits": [{**h, "streak": streak(done.get(h["id"], set()), today), "week": week.get(h["id"], {})} for h in habits]}
+
+    def create_habit(self, data, user_id=OWNER):
+        habit_id = str(uuid4())
+        with self.connect() as db:
+            db.execute("INSERT INTO habits VALUES (?,?,?,?,?,?,?)", (habit_id, user_id, data["title"], data["icon"], data["unit"], data["target"], utc_now()))
+        return {"id": habit_id, **data}
+
+    def update_habit(self, habit_id, data, user_id=OWNER):
+        with self.connect() as db:
+            return db.execute("UPDATE habits SET title = ?, icon = ?, unit = ?, target = ? WHERE id = ? AND user_id = ?",
+                              (data["title"], data["icon"], data["unit"], data["target"], habit_id, user_id)).rowcount > 0
+
+    def log_habit(self, habit_id, day, amount, user_id=OWNER):
+        """Set the day's total. Sending the same total twice is harmless."""
+        with self.connect() as db:
+            habit = db.execute("SELECT target FROM habits WHERE id = ? AND user_id = ?", (habit_id, user_id)).fetchone()
+            if not habit:
+                return False
+            if amount:
+                db.execute("INSERT OR REPLACE INTO habit_days VALUES (?,?,?,?)", (habit_id, day, amount, habit["target"]))
+            else:
+                db.execute("DELETE FROM habit_days WHERE habit_id = ? AND day = ?", (habit_id, day))
+            return True
+
+    def delete_habit(self, habit_id, user_id=OWNER):
+        with self.connect() as db:
+            if not db.execute("DELETE FROM habits WHERE id = ? AND user_id = ?", (habit_id, user_id)).rowcount:
+                return False
+            db.execute("DELETE FROM habit_days WHERE habit_id = ?", (habit_id,))
+            return True
 
     def replace_imports(self, source, first_day, last_day, items, user_id=OWNER):
         """Make stored rows for these days match the source exactly, including its deletions."""

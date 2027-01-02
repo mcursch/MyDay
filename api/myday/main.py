@@ -124,6 +124,23 @@ class ExpenseUpdate(BaseModel):
         return value
 
 
+class Habit(BaseModel):
+    title: str = Field(min_length=1, max_length=60)
+    icon: Literal["water", "gym", "sleep", "sun", "leaf", "work", "savings", "book", "heart", "star"] = "star"
+    unit: Literal["once", "glasses", "min", "hours", "pages", "times"] = "once"
+    target: float = Field(default=1, gt=0, le=10000, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def once_means_one(self):
+        if self.unit == "once":
+            self.target = 1
+        return self
+
+
+class HabitDay(BaseModel):
+    amount: float = Field(ge=0, le=10000, allow_inf_nan=False)
+
+
 class ImportItem(BaseModel):
     external_id: str = Field(min_length=1, max_length=400)
     kind: Literal["event", "workout", "health"]
@@ -445,6 +462,30 @@ def create_app(
     def delete_expense(expense_id: str, user: User):
         if not store.delete_expense(expense_id, user):
             raise HTTPException(404, "Expense not found")
+
+    @app.get("/api/v1/habits")
+    def get_habits(user: User, today: date):
+        """`today` comes from the client because the server does not know the user's time zone."""
+        return store.list_habits(today, user)
+
+    @app.post("/api/v1/habits", status_code=201)
+    def create_habit(habit: Habit, user: User):
+        return store.create_habit(habit.model_dump(), user)
+
+    @app.put("/api/v1/habits/{habit_id}", status_code=204)
+    def update_habit(habit_id: str, habit: Habit, user: User):
+        if not store.update_habit(habit_id, habit.model_dump(), user):
+            raise HTTPException(404, "Habit not found")
+
+    @app.put("/api/v1/habits/{habit_id}/days/{day}", status_code=204)
+    def log_habit(habit_id: str, day: date, body: HabitDay, user: User):
+        if not store.log_habit(habit_id, day.isoformat(), body.amount, user):
+            raise HTTPException(404, "Habit not found")
+
+    @app.delete("/api/v1/habits/{habit_id}", status_code=204)
+    def delete_habit(habit_id: str, user: User):
+        if not store.delete_habit(habit_id, user):
+            raise HTTPException(404, "Habit not found")
 
     # Imports are deliberately absent from the MCP tools: some providers (Oura, Strava)
     # forbid giving their API data to AI models, and calendars contain other people's details.

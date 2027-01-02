@@ -1,6 +1,10 @@
 import { FormEvent, useCallback, useEffect, useState, useRef } from "react";
 import Accounts from "./components/Accounts";
 import Connections from "./components/Connections";
+import Habits from "./components/Habits";
+import Hero from "./components/Hero";
+import Water from "./components/Water";
+import { useHabits } from "./habits";
 import Finance from "./components/Finance";
 import { HealthLine, ImportedItem, ImportedRow, importsFor, loadImports } from "./components/Imported";
 import SignIn, { PasswordForm } from "./components/SignIn";
@@ -32,6 +36,7 @@ const kinds: { kind: Kind; label: string; icon: string }[] = [
 function App() {
   const [auth, setAuth] = useState<"checking" | "setup" | "out" | "in" | "offline">("checking");
   const signedIn = auth === "in";
+  const [name, setName] = useState("");
   const [entries, setEntries] = useState<Entry[]>([]);
   const [kind, setKind] = useState<Kind>("event");
   const [title, setTitle] = useState("");
@@ -44,6 +49,8 @@ function App() {
   const addCard = useRef<HTMLElement>(null);
   const [logging, setLogging] = useState<Entry | "new" | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  const habits = useHabits(signedIn, refreshKey);
 
   const load = useCallback(async () => {
     if (!signedIn) return;
@@ -72,6 +79,7 @@ function App() {
       const response = await fetch("/api/v1/auth/session");
       if (!response.ok) throw new Error();
       const session = await response.json() as { username: string | null; setup_required: boolean };
+      setName(session.username ?? "");
       setAuth(session.username ? "in" : session.setup_required ? "setup" : "out");
     } catch {
       setAuth("offline");
@@ -81,7 +89,7 @@ function App() {
   useEffect(() => {
     sessionStorage.removeItem("myday_token"); // Left over from before accounts existed.
     void checkSession();
-    const signedOut = () => { setAuth("out"); setLogging(null); stopEditing(); setEntries([]); setImports([]); setError(""); };
+    const signedOut = () => { setAuth("out"); setName(""); setLogging(null); stopEditing(); setEntries([]); setImports([]); setError(""); };
     window.addEventListener(SIGNED_OUT, signedOut);
     return () => window.removeEventListener(SIGNED_OUT, signedOut);
   }, [checkSession]);
@@ -164,14 +172,13 @@ function App() {
     ...importsFor("event", imports).map(i => ({ key: `${i.source}|${i.external_id}`, start: new Date(i.starts_at ?? `${i.day}T00:00:00`), end: i.ends_at ? new Date(i.ends_at) : null, series: `${i.source}|${i.external_id.split("|")[0]}`, node: <ImportedRow item={i} /> })),
   ];
 
-  const today = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(new Date());
   return (
     <main className="shell">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">✳</span> MyDay <span className="tagline">your day, at a glance</span></div>
         {signedIn && <div className="row"><button className="plain-button" onClick={() => { void load(); setRefreshKey(k => k + 1); }}>Refresh</button><button className="plain-button" onClick={() => void signOut()}>Sign out</button></div>}
       </header>
-      <section className="hero"><div className="eyebrow">PERSONAL DASHBOARD</div><h1>Make today count<span className="accent">.</span></h1><p>{today}</p></section>
+      <Hero name={name} state={habits} />
       {!signedIn ? (
         auth === "checking" ? <p className="empty">Loading…</p>
           : auth === "offline" ? <div className="error" role="alert">Could not reach MyDay. <button className="plain-button" onClick={() => void checkSession()}>Try again</button></div>
@@ -179,6 +186,7 @@ function App() {
       ) : (
         <>
           {error && <div className="error" role="alert">{error}</div>}
+          <div className="today"><Habits state={habits} /><Water state={habits} /></div>
           <section className="grid" aria-label="Your day">
             {kinds.map(({ kind: entryKind, label, icon }) => (
               <article className={`card ${entryKind}`} key={entryKind}>
