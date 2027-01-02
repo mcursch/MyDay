@@ -2,9 +2,11 @@ import SwiftUI
 
 /// Color schemes, matching the website's. The choice is stored on this iPhone under `Theme.key`.
 enum Theme: String, CaseIterable, Identifiable {
-    case green, mono, blue, purple, orange, rose
+    case blossom, green, mono, blue, purple, orange, rose
 
     static let key = "theme"
+    /// Used until another is chosen.
+    static let standard = Theme.blossom
     var id: String { rawValue }
 
     private struct Palette {
@@ -16,6 +18,10 @@ enum Theme: String, CaseIterable, Identifiable {
 
     private var palette: Palette {
         switch self {
+        case .blossom:
+            Palette(title: "Blossom", tint: (0xA8447A, 0xF7B9D3),
+                    ranks: ([0xF6C6DB, 0xE5A0C2, 0xCF7CA8, 0xAB5A88, 0x80416A, 0x502643],
+                            [0x6B3F70, 0x8F5589, 0xB46CA3, 0xD68BBB, 0xF0B0D2, 0xFDE0EE]))
         case .green:
             Palette(title: "Green", tint: (0x1C7F4C, 0x6DC88F),
                     ranks: ([0xB6E1C3, 0x88C99E, 0x5EAF7D, 0x3B8D5D, 0x296944, 0x174229],

@@ -24,12 +24,12 @@ struct StrengthRow: View {
 struct StrengthView: View {
     @ObservedObject var store: MyDayStore
     @Environment(\.colorScheme) private var scheme
-    @AppStorage(Theme.key) private var theme = Theme.green
+    @AppStorage(Theme.key) private var theme = Theme.standard
     @State private var selected: String?
     @State private var editing = false
 
     var body: some View {
-        List {
+        CozyList {
             if let report = store.strength {
                 if report.profile == nil {
                     Section { Button("Add your bodyweight") { editing = true } } footer: { Text("Needed to rank your lifts.") }
@@ -132,7 +132,7 @@ private struct StrengthProfileSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CozyForm {
                 TextField("Bodyweight", text: $weight).keyboardType(.decimalPad)
                 Picker("Unit", selection: $unit) { Text("lb").tag("lb"); Text("kg").tag("kg") }.pickerStyle(.segmented)
                 Picker("Compare with", selection: $standard) {

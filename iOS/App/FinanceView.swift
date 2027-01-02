@@ -12,7 +12,7 @@ struct FinanceView: View {
     }
 
     var body: some View {
-        List {
+        CozyList {
             if store.showingCachedData {
                 Label("Showing last synced expenses", systemImage: "wifi.slash")
                     .font(.footnote).foregroundStyle(.orange)
@@ -99,7 +99,7 @@ private struct ExpenseSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CozyForm {
                 Section {
                     TextField("What did you buy?", text: $title)
                     LabeledContent("Amount (USD)") {

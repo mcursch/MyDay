@@ -18,6 +18,15 @@ def client(tmp_path):
     return TestClient(create_app(db_path=str(tmp_path / "myday.db"), read_token="read-test", write_token="write-test", static_dir=tmp_path), base_url="https://testserver")
 
 
+def test_session_names_the_iphone_user(tmp_path):
+    with client(tmp_path) as c:
+        body = {"username": "maya", "password": "correct horse battery", "setup_code": "write-test", "client": "ios"}
+        token = c.post("/api/v1/auth/setup", json=body, headers={"X-MyDay": "1"}).json()["token"]
+        session = lambda value: c.get("/api/v1/auth/session", headers={"Authorization": f"Bearer {value}"}).json()
+        assert session(token) == {"username": "maya", "setup_required": False}
+        assert session("sign-in") == {"username": None, "setup_required": False}
+
+
 def mcp(c, headers):
     return c.post("/mcp/", headers={**headers, "Accept": "application/json, text/event-stream"}, json={
         "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_entries", "arguments": {}}})

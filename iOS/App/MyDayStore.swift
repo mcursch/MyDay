@@ -23,6 +23,11 @@ final class MyDayStore: ObservableObject {
     @Published private(set) var calendarSyncedAt: Date?
     @Published private(set) var finance: FinanceSummary?
     @Published private(set) var strength: StrengthReport?
+    @Published private(set) var habits: HabitReport?
+    @Published private(set) var habitMessage: String?
+    /// The habit being timed, kept across launches.
+    @Published private(set) var timer: (id: String, start: Date)?
+    @Published private(set) var username: String? = UserDefaults.standard.string(forKey: "username")
     @Published private(set) var connections: [Connection] = []
     @Published private(set) var connectionMessage: String?
 
@@ -30,6 +35,10 @@ final class MyDayStore: ObservableObject {
     private let cache: LocalEntryRepository
     private let expenseCache: LocalRepository<Expense>
     private var token: String?
+    private let transport: any HTTPTransport
+    /// Habit changes run one at a time. A reply older than the latest tap is ignored, so quick taps never jump back.
+    private var habitWork: Task<Bool, Never>?
+    private var habitVersion = 0
     private var refreshAgain = false
     /// Without calendar events the widget would look emptier than it is, so it waits for them.
     private var importsLoaded = false
@@ -42,7 +51,14 @@ final class MyDayStore: ObservableObject {
         // Keep the previous local-only prototype's entries.json untouched.
         cache = LocalEntryRepository(fileURL: folder.appendingPathComponent("MyDay/server-cache.json"))
         expenseCache = LocalRepository(fileURL: folder.appendingPathComponent("MyDay/expense-cache.json"))
+        #if DEBUG
+        transport = DemoServer.isOn ? DemoServer() : LiveHTTPTransport()
+        token = DemoServer.isOn ? "demo" : TokenVault.read()
+        #else
+        transport = LiveHTTPTransport()
         token = TokenVault.read()
+        #endif
+        if let saved = UserDefaults.standard.dictionary(forKey: "habitTimer"), let id = saved["id"] as? String, let start = saved["start"] as? Date { timer = (id, start) }
         isConnected = token != nil
         do {
             entries = try cache.load()
@@ -56,11 +72,11 @@ final class MyDayStore: ObservableObject {
     }
 
     private func client() throws -> MyDayClient {
-        try MyDayClient(baseURL: server, token: token ?? "")
+        try MyDayClient(baseURL: server, token: token ?? "", transport: transport)
     }
 
     func checkForAccount() async {
-        if let needed = try? await MyDayClient.needsAccount(baseURL: server) { needsAccount = needed }
+        if let needed = try? await MyDayClient.needsAccount(baseURL: server, transport: transport) { needsAccount = needed }
     }
 
     /// Returns a problem to show, or nil once the account exists and this iPhone is signed in.
@@ -93,6 +109,7 @@ final class MyDayStore: ObservableObject {
             token = candidate
             isConnected = true
             receive(remote)
+            await refreshHabits()
             await refreshExpenses()
             await refreshStrength()
             await syncImports(remote)
@@ -138,6 +155,7 @@ final class MyDayStore: ObservableObject {
         do {
             let remote = try await client().listEntries()
             receive(remote)
+            await refreshHabits()
             await checkForAccount()
             await refreshExpenses()
             await refreshStrength()
@@ -199,6 +217,80 @@ final class MyDayStore: ObservableObject {
         } catch {
             errorMessage = "Not deleted from MyDay: \(error.localizedDescription)"
         }
+    }
+
+    private func refreshHabits() async {
+        _ = await habitWork?.value
+        await loadHabits()
+        if let name = try? await client().username() {
+            username = name
+            UserDefaults.standard.set(name, forKey: "username")
+        }
+    }
+
+    private func loadHabits() async {
+        habitVersion += 1
+        let asked = habitVersion
+        do {
+            let latest = try await client().habits()
+            if asked == habitVersion { habits = latest; habitMessage = nil }
+        } catch {
+            if asked == habitVersion { habitMessage = "Could not load habits. Pull down to try again." }
+        }
+    }
+
+    /// Returns whether it worked. Afterwards the habits are read back from the server either way.
+    private func changeHabits(_ change: @escaping @Sendable (MyDayClient) async throws -> Void) async -> Bool {
+        habitVersion += 1
+        guard let api = try? client() else { return false }
+        let previous = habitWork
+        let work = Task {
+            _ = await previous?.value
+            do { try await change(api); return true } catch { return false }
+        }
+        habitWork = work
+        let worked = await work.value
+        if habitWork == work { await loadHabits() }
+        if !worked { habitMessage = "Not saved to MyDay. Check your connection and try again." }
+        return worked
+    }
+
+    @discardableResult func setHabit(_ habit: Habit, to amount: Double, on day: Date = .now) async -> Bool {
+        let amount = min(10_000, max(0, (amount * 100).rounded() / 100))
+        if let index = habits?.habits.firstIndex(where: { $0.id == habit.id }) { habits?.habits[index] = habit.setting(amount, on: day) }
+        return await changeHabits { try await $0.logHabit(habit.id, amount: amount, on: day) }
+    }
+
+    @discardableResult func addHabits(_ list: [HabitFields]) async -> Bool {
+        await changeHabits { for fields in list { try await $0.saveHabit(fields) } }
+    }
+
+    func saveHabit(_ habit: Habit, _ fields: HabitFields, amount: Double) async -> Bool {
+        let today = Date.now, untouched = amount == 0 && habit.amount(on: today) == 0
+        return await changeHabits {
+            try await $0.saveHabit(fields, id: habit.id)
+            // Logging again also judges today by the new goal.
+            if !untouched { try await $0.logHabit(habit.id, amount: amount, on: today) }
+        }
+    }
+
+    func deleteHabit(_ habit: Habit) async -> Bool {
+        if timer?.id == habit.id { setTimer(nil) }
+        return await changeHabits { try await $0.deleteHabit(habit.id) }
+    }
+
+    /// Starts timing a habit. Stopping, or starting another, adds the whole minutes to the day the timer started.
+    func toggleTimer(_ habit: Habit) {
+        let running = timer
+        setTimer(running?.id == habit.id ? nil : (habit.id, .now))
+        guard let running, let timed = habits?.habits.first(where: { $0.id == running.id }) else { return }
+        let minutes = (Date.now.timeIntervalSince(running.start) / 60).rounded()
+        if minutes > 0 { Task { await setHabit(timed, to: timed.amount(on: running.start) + minutes, on: running.start) } }
+    }
+
+    private func setTimer(_ next: (id: String, start: Date)?) {
+        timer = next
+        UserDefaults.standard.set(next.map { ["id": $0.id, "start": $0.start] as [String: Any] }, forKey: "habitTimer")
     }
 
     /// Ranks are extra: when they cannot load, the last ones stay and nothing else is affected.
@@ -369,6 +461,11 @@ final class MyDayStore: ObservableObject {
         calendarSyncedAt = nil
         finance = nil
         strength = nil
+        habits = nil
+        habitMessage = nil
+        setTimer(nil)
+        username = nil
+        UserDefaults.standard.removeObject(forKey: "username")
         connections = []
         showingCachedData = false
         errorMessage = nil
@@ -387,7 +484,7 @@ final class MyDayStore: ObservableObject {
     func publishWidget() {
         guard isConnected, importsLoaded, let bundleId = Bundle.main.bundleIdentifier else { return }
         let days = { (kind: EntryKind) in self.entries.filter { $0.kind == kind }.compactMap { $0.date ?? $0.createdDate } }
-        let latest = WidgetSnapshot(theme: UserDefaults.standard.string(forKey: Theme.key) ?? Theme.green.rawValue, expenses: expenses,
+        let latest = WidgetSnapshot(theme: UserDefaults.standard.string(forKey: Theme.key) ?? Theme.standard.rawValue, expenses: expenses,
                                     events: events.compactMap(\.forWidget), workouts: days(.workout), notes: days(.journal))
         guard latest != widgetSnapshot, WidgetShelf.save(latest, bundleId: bundleId) else { return }
         widgetSnapshot = latest

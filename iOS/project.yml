@@ -13,7 +13,30 @@ settings:
     # Shared: Apple rejects a widget whose version differs from its app's.
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+schemes:
+  MyDayMobile:
+    build:
+      targets:
+        MyDayMobile: all
+  MyDayUITests:
+    build:
+      targets:
+        MyDayMobile: [test]
+        MyDayUITests: [test]
+    test:
+      targets: [MyDayUITests]
 targets:
+  MyDayUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: MyDayMobile
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mcursch.MyDayMobile.UITests
+        GENERATE_INFOPLIST_FILE: YES
   MyDayMobile:
     type: application
     platform: iOS

@@ -62,7 +62,7 @@ struct CreateAccountSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form { CreateAccountFields(store: store) { dismiss() } }
+            CozyForm { CreateAccountFields(store: store) { dismiss() } }
                 .navigationTitle("Create your account")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }

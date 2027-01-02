@@ -89,7 +89,7 @@ struct WorkoutEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CozyForm {
                 Section {
                     TextField("Name, such as Push day", text: $title)
                     DatePicker("When", selection: $date)
@@ -223,7 +223,7 @@ private struct ExercisePicker: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            CozyList {
                 if isNew {
                     Section("Your own") {
                         Picker("Track by", selection: $customType) { ForEach(ExerciseType.allCases) { Text($0.title).tag($0) } }

@@ -118,7 +118,7 @@ struct EventsView: View {
     var body: some View {
         let events = store.events
         let limit = Calendar.current.date(byAdding: .day, value: 31, to: Calendar.current.startOfDay(for: .now))!
-        List {
+        CozyList {
             CalendarStatus(store: store)
             if store.showingCachedData { Label("Showing last synced entries", systemImage: "wifi.slash").font(.footnote).foregroundStyle(.orange) }
             if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
@@ -162,7 +162,7 @@ private struct AllEventsView: View {
         let events = store.events
         let upcoming = shortened(events.filter(\.isUpcoming)), undated = events.filter { $0.date == nil }
         let past = Array(events.filter { $0.date != nil && !$0.isUpcoming }.reversed())
-        List {
+        CozyList {
             if events.isEmpty { ContentUnavailableView("No events", systemImage: "calendar", description: Text("Add one from the Events tab.")) }
             section("Upcoming", upcoming)
             section("No date (not in your calendar)", undated)
@@ -241,7 +241,7 @@ private struct MonthView: View {
             VStack(spacing: 3) {
                 Text("\(calendar.component(.day, from: day))")
                     .fontWeight(isToday || isSelected ? .bold : .regular)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(Color(.systemBackground)) : isToday ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(Color(hex: 0x1C1020)) : isToday ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary))
                     .frame(width: 32, height: 32)
                     .background { if isSelected { Circle().fill(.tint) } else if isToday { Circle().stroke(.tint, lineWidth: 1.5) } }
                 HStack(spacing: 3) { ForEach(0..<min(count, 3), id: \.self) { _ in Circle().fill(.tint).frame(width: 5, height: 5) } }.frame(height: 5)

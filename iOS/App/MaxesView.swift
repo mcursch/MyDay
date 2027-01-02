@@ -34,7 +34,7 @@ struct MaxesView: View {
     var body: some View {
         let maxes = (store.strength?.maxes ?? []).filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }
         let groups = maxes.reduce(into: [String]()) { if !$0.contains($1.group) { $0.append($1.group) } }
-        List {
+        CozyList {
             ForEach(groups, id: \.self) { group in
                 Section(group) {
                     ForEach(maxes.filter { $0.group == group }) { item in
@@ -98,7 +98,7 @@ struct MaxSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CozyForm {
                 Section {
                     LabeledContent(item.bodyweight ? "Added weight" : "Weight") {
                         TextField(item.bodyweight ? "Optional" : "Such as 225", text: $weight).keyboardType(.decimalPad).multilineTextAlignment(.trailing)

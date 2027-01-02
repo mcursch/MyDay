@@ -18,7 +18,7 @@ struct InvestmentsSection: View {
                 PortfolioChart(portfolio: portfolio)
                 if let finance = store.finance {
                     NavigationLink("Accounts and holdings") {
-                        List { AccountSections(finance: finance) }.navigationTitle("Investments").navigationBarTitleDisplayMode(.inline)
+                        CozyList { AccountSections(finance: finance) }.navigationTitle("Investments").navigationBarTitleDisplayMode(.inline)
                     }
                 }
                 if let error = brokerage?.error { Text(error).font(.footnote).foregroundStyle(.red) }

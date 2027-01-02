@@ -352,7 +352,9 @@ def create_app(
 
     @app.get("/api/v1/auth/session")
     def get_session(request: Request):
-        user_id = auth.session_user(request.cookies.get(COOKIE, ""))
+        # The iPhone sends its session as a bearer token. Anything else there is simply not a session.
+        bearer = request.headers.get("authorization", "").removeprefix("Bearer ")
+        user_id = auth.session_user(bearer or request.cookies.get(COOKIE, ""))
         return {"username": store.get_user(user_id)["username"] if user_id else None, "setup_required": not store.has_users()}
 
     @app.post("/api/v1/auth/setup")

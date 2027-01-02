@@ -5,12 +5,15 @@ import MyDayCore
 struct MyDayMobileApp: App {
     @StateObject private var store = MyDayStore()
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(Theme.key) private var theme = Theme.green
+    @AppStorage(Theme.key) private var theme = Theme.standard
+
+    init() { Serif.install() }
 
     var body: some Scene {
         WindowGroup {
             RootView(store: store)
                 .tint(theme.tint)
+                .preferredColorScheme(.dark) // Every scene is a dark one, as on the website.
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { Task { await store.refresh() } }
                 }
@@ -20,7 +23,11 @@ struct MyDayMobileApp: App {
 
 private struct RootView: View {
     @ObservedObject var store: MyDayStore
+    #if DEBUG
+    @State private var tab = UserDefaults.standard.string(forKey: "tab") ?? "today"
+    #else
     @State private var tab = "today"
+    #endif
 
     var body: some View {
         Group {
@@ -51,13 +58,14 @@ private struct ConnectView: View {
     @ObservedObject var store: MyDayStore
     @State private var username = ""
     @State private var password = ""
+    private let look = Look()
 
     var body: some View {
         NavigationStack {
-            Form {
+            CozyForm {
+                SceneView(colors: look.scene, bloom: 1).grayscale(look.theme == .mono ? 1 : 0).frame(height: 230).listRowInsets(EdgeInsets())
                 Section {
-                    Label("Your day, on every screen", systemImage: "leaf.fill")
-                        .font(.title3.bold())
+                    Text("Your day, on every screen").font(Serif.font(26))
                     Text(store.needsAccount ? "Create your account to get started." : "Sign in with your MyDay account.")
                         .foregroundStyle(.secondary)
                 }
@@ -91,6 +99,7 @@ private struct TodayView: View {
     @State private var showingSettings = false
     @State private var loggingWorkout = false
     @State private var creatingAccount = false
+    private let look = Look()
 
     private var today: [Entry] {
         store.entries.filter { entry in
@@ -104,16 +113,7 @@ private struct TodayView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    Text("Make today count.").font(.largeTitle.bold())
-                    Text("Events, movement, and a moment to reflect.")
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
-                .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
+                Hero(store: store)
 
                 if store.needsAccount {
                     Button { creatingAccount = true } label: {
@@ -139,27 +139,25 @@ private struct TodayView: View {
                 if let error = store.errorMessage { Text(error).foregroundStyle(.red) }
                 let imported = store.imports.filter { $0.day == Expense.day(from: .now) && $0.kind == "workout" }
                 let events = store.events.filter(\.isToday)
+                HabitsPanel(store: store)
+                WaterPanel(store: store)
                 if !imported.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("From your apps").font(.headline)
+                    Panel(title: "From your apps") {
                         ForEach(imported) { ImportedRow(item: $0) }
                     }
                 }
                 if today.isEmpty && imported.isEmpty && events.isEmpty {
-                    ContentUnavailableView("A fresh start", systemImage: "sparkles",
-                                           description: Text("Add an event, workout, or journal entry."))
+                    Panel(title: "A fresh start", note: "Nothing else today. Tap + to add an event, workout or journal entry.") {}
                 } else {
                     if !events.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Events").font(.headline)
+                        Panel(title: "Events") {
                             ForEach(events) { EventRow(store: store, item: $0) }
                         }
                     }
                     ForEach([EntryKind.workout, .journal]) { kind in
                         let items = today.filter { $0.kind == kind }
                         if !items.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(kind.title + "s").font(.headline)
+                            Panel(title: kind.title + "s") {
                                 ForEach(items) { entry in EntryCard(store: store, entry: entry) }
                             }
                         }
@@ -168,7 +166,9 @@ private struct TodayView: View {
             }
             .padding()
         }
+        .background(look.background.ignoresSafeArea())
         .navigationTitle("Today")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button { Task { await store.refresh() } } label: { Image(systemName: "arrow.clockwise") }
@@ -205,7 +205,7 @@ private struct EntryListView: View {
     private var importedItems: [ImportedItem] { store.imports.filter { $0.kind == kind.rawValue }.reversed() }
 
     var body: some View {
-        List {
+        CozyList {
             if store.showingCachedData {
                 Label("Showing last synced entries", systemImage: "wifi.slash")
                     .font(.footnote).foregroundStyle(.orange)
@@ -317,7 +317,7 @@ struct AddEntrySheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CozyForm {
                 if entry == nil {
                     Picker("Type", selection: $kind) {
                         ForEach([EntryKind.event, .journal]) { kind in Text(kind.title).tag(kind) }
@@ -363,10 +363,11 @@ struct AddEntrySheet: View {
 private struct SettingsView: View {
     @ObservedObject var store: MyDayStore
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(Theme.key) private var theme = Theme.green
+    @AppStorage(Theme.key) private var theme = Theme.standard
+    private let look = Look()
 
     var body: some View {
-        Form {
+        CozyForm {
             Section("Color scheme") {
                 ForEach(Theme.allCases) { option in
                     Button { theme = option } label: {
@@ -381,6 +382,9 @@ private struct SettingsView: View {
                 }
             }
             .onChange(of: theme) { store.publishWidget() }
+            Section("Scenery") {
+                Picker("Time of day", selection: look.$scenery) { ForEach(Scenery.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) } }
+            }
             Section("Sync") {
                 Label("Connected to MyDay", systemImage: "checkmark.icloud")
                 Text("New entries and changes save to the VPS first. The phone keeps a read-only cache for offline viewing; unsent changes are not queued.")

@@ -141,7 +141,7 @@ struct MuscleFigure: View {
     var selected: String?
     var onSelect: ((String) -> Void)?
     @Environment(\.colorScheme) private var scheme
-    @AppStorage(Theme.key) private var theme = Theme.green
+    @AppStorage(Theme.key) private var theme = Theme.standard
 
     var body: some View {
         ZStack {
