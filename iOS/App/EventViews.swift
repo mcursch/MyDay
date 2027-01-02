@@ -241,7 +241,7 @@ private struct MonthView: View {
             VStack(spacing: 3) {
                 Text("\(calendar.component(.day, from: day))")
                     .fontWeight(isToday || isSelected ? .bold : .regular)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(Color(hex: 0x1C1020)) : isToday ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(Color.onTint) : isToday ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary))
                     .frame(width: 32, height: 32)
                     .background { if isSelected { Circle().fill(.tint) } else if isToday { Circle().stroke(.tint, lineWidth: 1.5) } }
                 HStack(spacing: 3) { ForEach(0..<min(count, 3), id: \.self) { _ in Circle().fill(.tint).frame(width: 5, height: 5) } }.frame(height: 5)

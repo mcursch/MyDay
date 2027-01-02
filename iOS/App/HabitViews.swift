@@ -72,7 +72,7 @@ struct HabitsPanel: View {
         Panel(title: "Habits", note: "Tap one when it’s done") {
             HStack(spacing: 14) {
                 if let habits = store.habits?.habits, !habits.isEmpty { WeekDots(habits: habits) }
-                Button { adding = true } label: { Image(systemName: "plus").frame(width: 34, height: 34).background(.white.opacity(0.1), in: Circle()) }
+                Button { adding = true } label: { Image(systemName: "plus").frame(width: 34, height: 34).background(Color.primary.opacity(0.1), in: Circle()) }
                     .buttonStyle(.plain).accessibilityLabel("Add a habit")
             }
         } content: {
@@ -129,7 +129,7 @@ private struct HabitCard: View {
         Button { Task { await store.setHabit(habit, to: habit.amountAfterTap()) } } label: {
             VStack(alignment: .leading) {
                 HStack(spacing: 7) {
-                    Image(systemName: habitSymbol(habit.icon)).font(.footnote).frame(width: 30, height: 30).overlay { Circle().stroke(.white.opacity(0.45)) }
+                    Image(systemName: habitSymbol(habit.icon)).font(.footnote).frame(width: 30, height: 30).overlay { Circle().stroke(Color.primary.opacity(0.45)) }
                     if habit.streak > 0 { Label("\(habit.streak)", systemImage: "flame").labelStyle(Tight()).font(.footnote.weight(.semibold)) }
                 }
                 Spacer(minLength: 22)
@@ -137,11 +137,11 @@ private struct HabitCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(habit.title).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.leading)
                         Group { if let started { Text(started, style: .timer).monospacedDigit() } else { Text(habit.status()) } }
-                            .font(.caption).foregroundStyle(.white.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.8)
+                            .font(.caption).foregroundStyle(Color.primary.opacity(0.75)).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     Spacer(minLength: 0)
                     TreeView(colors: look.scene, bloom: habit.progress()).frame(width: 52, height: 48)
-                        .grayscale(look.theme == .mono ? 1 : 0).brightness(look.theme == .mono ? 0.2 : 0).animation(.spring(duration: 0.8), value: habit.progress())
+                        .grayscale(look.theme == .mono ? 1 : 0).brightness(look.theme == .mono && !look.scene.isLight ? 0.2 : 0).animation(.spring(duration: 0.8), value: habit.progress())
                 }
             }
             .padding(12)
@@ -151,7 +151,7 @@ private struct HabitCard: View {
             .contentShape(RoundedRectangle(cornerRadius: 18))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.primary)
         .sensoryFeedback(.success, trigger: done) { !$0 && $1 }
         .accessibilityLabel("\(habit.title), \(habit.status()), \(habit.streak) day streak")
         .accessibilityHint(habit.unit == .glasses ? "Adds a glass" : done ? "Marks it not done" : "Marks it done")
@@ -159,14 +159,14 @@ private struct HabitCard: View {
             HStack(spacing: 0) {
                 if habit.unit == .min {
                     Button { store.toggleTimer(habit) } label: {
-                        Image(systemName: started == nil ? "play.fill" : "stop.fill").font(.caption2).frame(width: 26, height: 26).background(.white.opacity(0.16), in: Circle()).frame(width: 36, height: 44)
+                        Image(systemName: started == nil ? "play.fill" : "stop.fill").font(.caption2).frame(width: 26, height: 26).background(Color.primary.opacity(0.16), in: Circle()).frame(width: 36, height: 44)
                     }
                     .accessibilityLabel(started == nil ? "Time \(habit.title)" : "Stop timing \(habit.title)")
                 }
                 Button(action: edit) { Image(systemName: "ellipsis").font(.footnote).frame(width: 34, height: 44).contentShape(Rectangle()) }
                     .accessibilityLabel("Edit \(habit.title)")
             }
-            .buttonStyle(.plain).foregroundStyle(.white).padding(.trailing, 4).padding(.top, 5)
+            .buttonStyle(.plain).foregroundStyle(Color.primary).padding(.trailing, 4).padding(.top, 5)
         }
     }
 }
@@ -179,7 +179,7 @@ struct SolidButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.subheadline.bold()).foregroundStyle(Color(hex: 0x1C1020)).padding(.vertical, 13).padding(.horizontal, 16)
+        configuration.label.font(.subheadline.bold()).foregroundStyle(Color.onTint).padding(.vertical, 13).padding(.horizontal, 16)
             .background(.tint, in: RoundedRectangle(cornerRadius: 13)).opacity(!enabled ? 0.5 : configuration.isPressed ? 0.75 : 1)
     }
 }
@@ -197,7 +197,7 @@ struct WaterPanel: View {
                 HStack(spacing: 10) {
                     Button { Task { await store.setHabit(habit, to: amount + 1) } } label: { Label("Pour a glass", systemImage: "plus").frame(maxWidth: .infinity) }
                         .buttonStyle(SolidButton())
-                    Button { Task { await store.setHabit(habit, to: max(0, amount - 1)) } } label: { Image(systemName: "minus").frame(width: 46, height: 46).background(.white.opacity(0.1), in: Circle()) }
+                    Button { Task { await store.setHabit(habit, to: max(0, amount - 1)) } } label: { Image(systemName: "minus").frame(width: 46, height: 46).background(Color.primary.opacity(0.1), in: Circle()) }
                         .buttonStyle(.plain).disabled(amount == 0).accessibilityLabel("Take one glass back")
                 }
             }
@@ -215,7 +215,7 @@ private struct Glass: View {
         GeometryReader { space in
             let height = space.size.height
             ZStack(alignment: .bottom) {
-                Tumbler().fill(.white.opacity(0.08))
+                Tumbler().fill(Color.primary.opacity(0.08))
                 ZStack(alignment: .top) {
                     Wave(phase: flowing ? 1 : 0).fill(Color(hex: theme == .mono ? 0xDDDDDD : 0xA5D4FF).opacity(0.6)).offset(y: -3)
                     Wave(phase: flowing ? 1.5 : 0.5).fill(Color(hex: theme == .mono ? 0xBBBBBB : 0x5AA9F2).opacity(0.88))
@@ -224,8 +224,8 @@ private struct Glass: View {
                 .offset(y: height * (1 - 0.86 * level) + (level == 0 ? 12 : 0))
                 .animation(.spring(duration: 1), value: level)
                 .mask { Tumbler().padding(4) }
-                Tumbler().stroke(.white.opacity(0.45), lineWidth: 2)
-                Ellipse().fill(.white.opacity(0.12)).stroke(.white.opacity(0.5), lineWidth: 2).frame(height: 11).frame(maxHeight: .infinity, alignment: .top).offset(y: -5)
+                Tumbler().stroke(Color.primary.opacity(0.45), lineWidth: 2)
+                Ellipse().fill(Color.primary.opacity(0.12)).stroke(Color.primary.opacity(0.5), lineWidth: 2).frame(height: 11).frame(maxHeight: .infinity, alignment: .top).offset(y: -5)
             }
         }
         .onAppear { if !reduceMotion { withAnimation(.linear(duration: 5).repeatForever(autoreverses: false)) { flowing = true } } }
@@ -299,8 +299,8 @@ private struct HabitSheet: View {
                         ForEach(HabitFields.icons, id: \.self) { icon in
                             Button { fields.icon = icon } label: {
                                 Image(systemName: habitSymbol(icon)).frame(width: 42, height: 42)
-                                    .foregroundStyle(fields.icon == icon ? AnyShapeStyle(Color(hex: 0x1C1020)) : AnyShapeStyle(.primary))
-                                    .background(fields.icon == icon ? AnyShapeStyle(.tint) : AnyShapeStyle(.white.opacity(0.08)), in: Circle())
+                                    .foregroundStyle(fields.icon == icon ? AnyShapeStyle(Color.onTint) : AnyShapeStyle(.primary))
+                                    .background(fields.icon == icon ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.08)), in: Circle())
                             }
                             .buttonStyle(.plain).accessibilityLabel(icon).accessibilityAddTraits(fields.icon == icon ? .isSelected : [])
                         }

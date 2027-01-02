@@ -6,6 +6,8 @@ struct MyDayMobileApp: App {
     @StateObject private var store = MyDayStore()
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(Theme.key) private var theme = Theme.standard
+    @AppStorage(Scenery.hourKey) private var hour = Scenery.currentHour
+    private let look = Look()
 
     init() { Serif.install() }
 
@@ -13,9 +15,16 @@ struct MyDayMobileApp: App {
         WindowGroup {
             RootView(store: store)
                 .tint(theme.tint)
-                .preferredColorScheme(.dark) // Every scene is a dark one, as on the website.
+                .preferredColorScheme(look.scene.isLight ? .light : .dark)
+                .animation(.easeInOut(duration: 0.6), value: look.scene.background)
+                .task {
+                    while !Task.isCancelled {
+                        if hour != Scenery.currentHour { hour = Scenery.currentHour }
+                        try? await Task.sleep(for: .seconds(30))
+                    }
+                }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { Task { await store.refresh() } }
+                    if phase == .active { hour = Scenery.currentHour; Task { await store.refresh() } }
                 }
         }
     }

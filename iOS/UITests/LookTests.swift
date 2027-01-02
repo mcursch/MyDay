@@ -61,11 +61,25 @@ final class LookTests: XCTestCase {
         }
     }
 
+    /// Left on automatic, the colors follow the clock.
+    func testClockSetsTheScene() throws {
+        for (hour, tab) in [(6, "today"), (13, "events"), (18, "workouts"), (13, "finance"), (22, "today")] {
+            let app = launch("-scene", "auto", "-clock", "\(hour)", "-tab", tab)
+            XCTAssertTrue(app.navigationBars[tab.capitalized].waitForExistence(timeout: 20))
+            try shoot("a-\(hour)-\(tab)")
+        }
+    }
+
     func testScenesAndSettings() throws {
         for (scene, theme) in [("dawn", "blossom"), ("day", "blossom"), ("dusk", "blossom"), ("night", "mono")] {
             let app = launch("-scene", scene, "-theme", theme)
             XCTAssertTrue(button(app, "Drink water").waitForExistence(timeout: 20))
             try shoot("9-\(scene)-\(theme)")
+            if scene == "day" || scene == "dusk" {
+                app.swipeUp()
+                try shoot("9-\(scene)-habits")
+                app.swipeDown(); app.swipeDown()
+            }
             if theme == "mono" { continue }
             if scene == "dusk" {
                 app.buttons["Settings"].tap()

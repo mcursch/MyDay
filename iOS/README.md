@@ -20,7 +20,7 @@ In Xcode, select `MyDayMobile` → **Signing & Capabilities** → your Apple dev
 
 Today opens with the same scene as the website (`App/SceneView.swift`; keep it in step with `MyDay/src/components/Scene.tsx`), then habits and the water glass, which share `/api/v1/habits` with the website. `App/Look.swift` holds the scene colors, the `CozyList` and `CozyForm` wrappers every screen uses, and the bundled Instrument Serif font (SIL Open Font License, in `App/Fonts`).
 
-Debug builds accept `-demo YES` to run on made-up data with no server, plus `-tab events` and `-scene dusk`. `UITests/` uses this on every branch build to walk through the app and take screenshots.
+Debug builds accept `-demo YES` to run on made-up data with no server, plus `-tab events`, `-scene dusk`, or `-scene auto -clock 18`. `UITests/` uses this on every branch build to walk through the app and take screenshots.
 
 `Widget/` is a WidgetKit extension (iOS 18+) with four quarters: this month's spending, today, upcoming events (including synced calendar events), and a live clock. After each sync the app writes a small snapshot to a Keychain group shared with the widget and reloads it. The widget never contacts the server or sees the session token, so changes made on the website appear after the app is next opened. Xcode registers its identifier, `com.mcursch.MyDayMobile.Widget`, when it signs the export.
 

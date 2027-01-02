@@ -1,7 +1,7 @@
 import CoreText
 import SwiftUI
 
-/// The time of day sets the picture and the background colors, as on the website.
+/// The time of day sets the picture and the background colors: soft in the morning, bright by day, cherry pink at sunset, dark at night.
 enum Scenery: String, CaseIterable, Identifiable {
     case auto, dawn, day, dusk, night
 
@@ -18,14 +18,23 @@ enum Scenery: String, CaseIterable, Identifiable {
         }
     }
 
-    func colors(at date: Date = .now) -> SceneColors {
+    /// The hour `auto` follows. The app's root view keeps the stored copy current.
+    static let hourKey = "sceneHour"
+    static var currentHour: Int {
+        #if DEBUG
+        if let clock = UserDefaults.standard.string(forKey: "clock").flatMap(Int.init) { return clock }
+        #endif
+        return Calendar.current.component(.hour, from: .now)
+    }
+
+    func colors(at hour: Int) -> SceneColors {
         switch self {
         case .dawn: .dawn
         case .day: .day
         case .dusk: .dusk
         case .night: .night
         case .auto:
-            switch Calendar.current.component(.hour, from: date) {
+            switch hour {
             case 5..<8: .dawn
             case 8..<17: .day
             case 17..<20: .dusk
@@ -35,7 +44,7 @@ enum Scenery: String, CaseIterable, Identifiable {
     }
 }
 
-/// The same values as the `data-scene` rules in MyDay/src/App.css.
+/// The pictures match the `data-scene` rules in MyDay/src/App.css.
 struct SceneColors {
     var background, card, line: UInt
     let sky: [UInt], fuji: [UInt], water: [UInt], land: [UInt]
@@ -43,17 +52,19 @@ struct SceneColors {
     var lamp: UInt = 0xFFDD8F
     let orbAt: CGPoint
     let stars, lamps, craters, clouds: Double
+    /// Dark words on a pale background.
+    var isLight = true
 
     static let night = SceneColors(background: 0x13123A, card: 0x232157, line: 0x3A3874, sky: [0x0B0D33, 0x2B2B78, 0x6F63B4], fuji: [0x8F8BE0, 0x34348A],
         water: [0x4A48A0, 0x15153F], land: [0x35466A, 0x161C3C], snow: 0xE5E3FF, far: 0x2F2F7A, wood: 0x1A1838, torii: 0xB0495A, petal: 0xE9B3D3, petalLit: 0xFFDCEC,
-        orb: 0xFFF3CF, orbAt: CGPoint(x: 1010, y: 70), stars: 1, lamps: 1, craters: 0.14, clouds: 0.1)
-    static let dawn = SceneColors(background: 0x2A1D3F, card: 0x3F2D58, line: 0x584271, sky: [0x5B4A8C, 0xC882A8, 0xFFCFA6], fuji: [0xA88FC4, 0x6C5A98],
+        orb: 0xFFF3CF, orbAt: CGPoint(x: 1010, y: 70), stars: 1, lamps: 1, craters: 0.14, clouds: 0.1, isLight: false)
+    static let dawn = SceneColors(background: 0xFFE9DC, card: 0xFFF9F5, line: 0xF0CFBF, sky: [0x5B4A8C, 0xC882A8, 0xFFCFA6], fuji: [0xA88FC4, 0x6C5A98],
         water: [0xE7A9A5, 0x56467F], land: [0x6D7F7A, 0x33375A], snow: 0xFFF0EE, far: 0x8A6C9F, wood: 0x3B2A4C, torii: 0xCF5558, petal: 0xF5B4CB, petalLit: 0xFFE2EA,
         orb: 0xFFF0C9, orbAt: CGPoint(x: 1060, y: 250), stars: 0.25, lamps: 0.55, craters: 0, clouds: 0.4)
-    static let day = SceneColors(background: 0x102F49, card: 0x1B4262, line: 0x31597B, sky: [0x3F8FD0, 0x86C2EA, 0xD9EEF8], fuji: [0x6F92C4, 0x47699F],
+    static let day = SceneColors(background: 0xDDF0FC, card: 0xFFFFFF, line: 0xBFDCEE, sky: [0x3F8FD0, 0x86C2EA, 0xD9EEF8], fuji: [0x6F92C4, 0x47699F],
         water: [0x8FC8E6, 0x2C74A6], land: [0x86B978, 0x3F7A5D], snow: 0xFFFFFF, far: 0x7FA6C6, wood: 0x4B3A44, torii: 0xD9483F, petal: 0xF7B0CB, petalLit: 0xFFE0EC,
         orb: 0xFFF6CF, lamp: 0xFBE9C0, orbAt: CGPoint(x: 1030, y: 60), stars: 0, lamps: 0, craters: 0, clouds: 0.85)
-    static let dusk = SceneColors(background: 0x2D1734, card: 0x46264A, line: 0x633D62, sky: [0x3A2561, 0xB3507C, 0xFFAE6E], fuji: [0x8A5A94, 0x4A346F],
+    static let dusk = SceneColors(background: 0xFBC6D9, card: 0xFFF0F5, line: 0xEFA6C1, sky: [0x3A2561, 0xB3507C, 0xFFAE6E], fuji: [0x8A5A94, 0x4A346F],
         water: [0xE08A72, 0x3B2458], land: [0x5A5468, 0x271D3D], snow: 0xFFDCD2, far: 0x6E4379, wood: 0x2A1A35, torii: 0xC5473F, petal: 0xEBA0BD, petalLit: 0xFFD6DF,
         orb: 0xFFE2A6, orbAt: CGPoint(x: 1065, y: 262), stars: 0.3, lamps: 0.9, craters: 0, clouds: 0.3)
 }
@@ -63,10 +74,11 @@ struct SceneColors {
 struct Look: DynamicProperty {
     @AppStorage(Scenery.key) var scenery = Scenery.auto
     @AppStorage(Theme.key) var theme = Theme.standard
+    @AppStorage(Scenery.hourKey) private var hour = Scenery.currentHour
 
     var scene: SceneColors {
-        var colors = scenery.colors()
-        if theme == .mono { (colors.background, colors.card, colors.line) = (0x000000, 0x151515, 0x2B2B2B) }
+        var colors = scenery.colors(at: hour)
+        if theme == .mono { (colors.background, colors.card, colors.line) = colors.isLight ? (0xF0F0F0, 0xFFFFFF, 0xD6D6D6) : (0x000000, 0x151515, 0x2B2B2B) }
         return colors
     }
     var background: Color { Color(hex: scene.background) }
@@ -75,6 +87,9 @@ struct Look: DynamicProperty {
 }
 
 extension Color {
+    /// Words and symbols on the accent color, which is deep on pale backgrounds and pale on dark ones.
+    static let onTint = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.11, green: 0.06, blue: 0.125, alpha: 1) : .white })
+
     init(hex: UInt) {
         self.init(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
     }
