@@ -215,7 +215,7 @@ private struct Glass: View {
         GeometryReader { space in
             let height = space.size.height
             ZStack(alignment: .bottom) {
-                Tumbler().fill(Color.primary.opacity(0.08))
+                Tumbler().fill(theme == .mono ? Color.primary.opacity(0.08) : Color(hex: 0xA5D4FF).opacity(0.2))
                 ZStack(alignment: .top) {
                     Wave(phase: flowing ? 1 : 0).fill(Color(hex: theme == .mono ? 0xDDDDDD : 0xA5D4FF).opacity(0.6)).offset(y: -3)
                     Wave(phase: flowing ? 1.5 : 0.5).fill(Color(hex: theme == .mono ? 0xBBBBBB : 0x5AA9F2).opacity(0.88))
