@@ -61,3 +61,13 @@ jobs:
           name: screenshots
           path: ${{ runner.temp }}/shots
           retention-days: 14
+      - name: Print small copies for reviewers who can only read the log
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/shots"
+          for shot in *.png; do
+            sips -s format jpeg -s formatOptions 72 --resampleWidth 660 "$shot" --out "${shot%.png}.jpg" > /dev/null
+            echo "SHOT ${shot%.png}"
+            base64 -i "${shot%.png}.jpg" | fold -w 4000 | sed 's/^/DATA /'
+            echo
+          done
