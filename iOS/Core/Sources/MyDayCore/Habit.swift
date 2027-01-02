@@ -45,7 +45,7 @@ public struct Habit: Decodable, Identifiable, Sendable, Equatable {
     public let unit: HabitFields.Unit
     public let target: Double
     public let streak: Int
-    /// The last seven days, by yyyy-MM-dd. Days without progress are missing.
+    /// The days asked for, by yyyy-MM-dd. Days without progress are missing.
     public private(set) var week: [String: Day]
 
     public var fields: HabitFields { HabitFields(title: title, icon: icon, unit: unit, target: target) }
@@ -69,6 +69,12 @@ public struct Habit: Decodable, Identifiable, Sendable, Equatable {
         }
     }
 
+    /// For the grid, by yyyy-MM-dd: 0 for nothing, 1 for a goal met, and between for a part of it.
+    public func level(on key: String) -> Double {
+        guard let day = week[key] else { return 0 }
+        return day.done ? 1 : Swift.min(0.99, day.amount / target)
+    }
+
     public func setting(_ amount: Double, on day: Date) -> Habit {
         var copy = self
         copy.week[Expense.day(from: day)] = Day(amount: amount, done: amount >= target)
@@ -86,9 +92,42 @@ public struct HabitReport: Decodable, Sendable, Equatable {
     public var xpToday: Int { doneToday * 10 }
 }
 
+/// The days of a contribution grid: a column for each week, ending with this one.
+public struct HabitGrid: Sendable, Equatable {
+    public static let weeks = 26
+
+    /// yyyy-MM-dd from the first day of the week down. This week stops at today.
+    public let columns: [[String]]
+    /// The columns in which a month begins, with its short name.
+    public let months: [Int: String]
+
+    public init(today: Date = .now, calendar: Calendar = .current) {
+        let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: today) ?? today
+        let row = (calendar.component(.weekday, from: noon) - calendar.firstWeekday + 7) % 7
+        let formatter = Expense.dayFormatter()
+        var columns: [[String]] = [], months: [Int: String] = [:]
+        for column in 0..<Self.weeks {
+            var days: [String] = []
+            for line in 0..<7 {
+                let offset = (column - Self.weeks + 1) * 7 + line - row
+                guard offset <= 0, let day = calendar.date(byAdding: .day, value: offset, to: noon) else { continue }
+                days.append(formatter.string(from: day))
+                let parts = calendar.dateComponents([.month, .day], from: day)
+                if parts.day == 1, let month = parts.month { months[column] = calendar.shortMonthSymbols[month - 1] }
+            }
+            columns.append(days)
+        }
+        self.columns = columns
+        self.months = months
+    }
+
+    public func met(_ habit: Habit) -> Int { columns.joined().filter { habit.level(on: $0) == 1 }.count }
+}
+
 extension MyDayClient {
     public func habits(today: Date = .now) async throws -> HabitReport {
-        let data = try await send(path: "api/v1/habits", query: [URLQueryItem(name: "today", value: Expense.day(from: today))])
+        let data = try await send(path: "api/v1/habits", query: [
+            URLQueryItem(name: "today", value: Expense.day(from: today)), URLQueryItem(name: "days", value: String(HabitGrid.weeks * 7))])
         return try JSONDecoder().decode(HabitReport.self, from: data)
     }
 

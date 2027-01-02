@@ -37,7 +37,7 @@ public struct Expense: Codable, Identifiable, Sendable, Equatable {
         return total > 0 ? total : nil
     }
 
-    private static func dayFormatter() -> DateFormatter {
+    static func dayFormatter() -> DateFormatter {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")

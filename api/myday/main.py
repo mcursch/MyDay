@@ -466,9 +466,9 @@ def create_app(
             raise HTTPException(404, "Expense not found")
 
     @app.get("/api/v1/habits")
-    def get_habits(user: User, today: date):
+    def get_habits(user: User, today: date, days: Annotated[int, Query(ge=7, le=371)] = 7):
         """`today` comes from the client because the server does not know the user's time zone."""
-        return store.list_habits(today, user)
+        return store.list_habits(today, user, days)
 
     @app.post("/api/v1/habits", status_code=201)
     def create_habit(habit: Habit, user: User):

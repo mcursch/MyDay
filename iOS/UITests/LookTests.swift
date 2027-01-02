@@ -41,7 +41,13 @@ final class LookTests: XCTestCase {
         pour.tap()
         XCTAssertTrue(app.staticTexts["5 of 8 glasses"].waitForExistence(timeout: 5))
         try shoot("3-water")
-        for _ in 0..<5 { app.swipeDown() }
+        let goals = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Read, goal met on")).firstMatch
+        for _ in 0..<5 where !goals.isHittable { app.swipeUp() }
+        XCTAssertTrue(goals.isHittable)
+        try shoot("3-goals")
+        for _ in 0..<7 { app.swipeDown() }
+        XCTAssertTrue(app.buttons["Settings"].isHittable)
+        XCTAssertFalse(app.buttons["Add entry"].exists)
         try shoot("1-today")
         let time = app.buttons["Time Read"]
         for _ in 0..<4 where !time.isHittable { app.swipeUp(velocity: .slow) }
@@ -78,7 +84,9 @@ final class LookTests: XCTestCase {
             if scene == "day" || scene == "dusk" {
                 app.swipeUp()
                 try shoot("9-\(scene)-habits")
-                app.swipeDown(); app.swipeDown()
+                app.swipeUp(); app.swipeUp()
+                try shoot("9-\(scene)-goals")
+                for _ in 0..<5 { app.swipeDown() }
             }
             if theme == "mono" { continue }
             if scene == "dusk" {

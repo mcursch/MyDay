@@ -45,7 +45,12 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
     private var report: [String: Any] {
         let list = habits.enumerated().map { n, habit -> [String: Any] in
             var week: [String: Any] = [:]
-            for back in 1...6 where back <= habit.streak { week[Expense.day(from: day(-back))] = ["amount": habit.target, "done": true] as [String: Any] }
+            for back in 1...181 where back != habit.streak + 1 {
+                // Past the streak: mostly done, sometimes partly, sometimes not at all.
+                let luck = back <= habit.streak ? 0 : (back * back * 7 + back * (n + 3) * 13 + n * 31) % 10
+                guard luck < 8, luck < 6 || habit.target > 1 else { continue }
+                week[Expense.day(from: day(-back))] = ["amount": luck < 6 ? habit.target : habit.target / 2, "done": luck < 6] as [String: Any]
+            }
             let amount = amounts[id(n)] ?? 0
             if amount > 0 { week[Expense.day(from: .now)] = ["amount": amount, "done": amount >= habit.target] as [String: Any] }
             return ["id": id(n), "title": habit.title, "icon": habit.icon, "unit": habit.unit, "target": habit.target,

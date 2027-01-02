@@ -194,19 +194,19 @@ class Store:
         with self.connect() as db:
             return db.execute("DELETE FROM expenses WHERE id = ? AND user_id = ?", (expense_id, user_id)).rowcount > 0
 
-    def list_habits(self, today: date, user_id=OWNER):
-        """Habits with the last week of amounts. `today` is the user's own calendar day."""
+    def list_habits(self, today: date, user_id=OWNER, days=7):
+        """Habits with the last `days` days of amounts, under `week`. `today` is the user's own calendar day."""
         with self.connect() as db:
             habits = [dict(r) for r in db.execute("SELECT id, title, icon, unit, target FROM habits WHERE user_id = ? ORDER BY created_at, id", (user_id,))]
             rows = db.execute("""SELECT habit_id, day, amount, amount >= habit_days.target AS done FROM habit_days
                 JOIN habits ON habits.id = habit_id WHERE user_id = ? AND day <= ?""", (user_id, today.isoformat())).fetchall()
-        week_ago = (today - timedelta(days=6)).isoformat()
+        first = (today - timedelta(days=days - 1)).isoformat()
         done = {}
         week = {}
         for r in rows:
             if r["done"]:
                 done.setdefault(r["habit_id"], set()).add(r["day"])
-            if r["day"] >= week_ago:
+            if r["day"] >= first:
                 week.setdefault(r["habit_id"], {})[r["day"]] = {"amount": r["amount"], "done": bool(r["done"])}
         return {"streak": streak(set().union(*done.values()), today),
                 "habits": [{**h, "streak": streak(done.get(h["id"], set()), today), "week": week.get(h["id"], {})} for h in habits]}

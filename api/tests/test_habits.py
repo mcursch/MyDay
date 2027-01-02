@@ -58,3 +58,14 @@ def test_streaks(tmp_path):
         assert habits(c)["habits"][0]["streak"] == 3
         log(c, water, "2027-01-09", 0)
         assert habits(c)["habits"][0]["streak"] == 1
+
+
+def test_longer_history(tmp_path):
+    with client(tmp_path) as c:
+        habit = make(c)
+        for day in ("2026-07-13", "2026-07-12", "2027-01-03"):
+            log(c, habit, day, 2)
+        ask = lambda days: c.get(f"{URL}?today=2027-01-10&days={days}", headers=READ)
+        assert habits(c)["habits"][0]["week"] == {}
+        assert sorted(ask(182).json()["habits"][0]["week"]) == ["2026-07-13", "2027-01-03"]
+        assert ask(6).status_code == ask(372).status_code == 422

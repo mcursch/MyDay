@@ -104,9 +104,7 @@ private struct ConnectView: View {
 
 private struct TodayView: View {
     @ObservedObject var store: MyDayStore
-    @State private var showingAdd = false
     @State private var showingSettings = false
-    @State private var loggingWorkout = false
     @State private var creatingAccount = false
     private let look = Look()
 
@@ -150,13 +148,14 @@ private struct TodayView: View {
                 let events = store.events.filter(\.isToday)
                 HabitsPanel(store: store)
                 WaterPanel(store: store)
+                GoalsPanel(store: store)
                 if !imported.isEmpty {
                     Panel(title: "From your apps") {
                         ForEach(imported) { ImportedRow(item: $0) }
                     }
                 }
                 if today.isEmpty && imported.isEmpty && events.isEmpty {
-                    Panel(title: "A fresh start", note: "Nothing else today. Tap + to add an event, workout or journal entry.") {}
+                    Panel(title: "A fresh start", note: "Nothing else today. Add events, workouts and journal entries from their tabs.") {}
                 } else {
                     if !events.isEmpty {
                         Panel(title: "Events") {
@@ -188,16 +187,7 @@ private struct TodayView: View {
                 Button { showingSettings = true } label: { Image(systemName: "gearshape") }
                     .accessibilityLabel("Settings")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Log workout", systemImage: "figure.run") { loggingWorkout = true }
-                    Button("Event or journal", systemImage: "square.and.pencil") { showingAdd = true }
-                } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Add entry")
-            }
         }
-        .sheet(isPresented: $showingAdd) { AddEntrySheet(store: store, initialKind: .event) }
-        .sheet(isPresented: $loggingWorkout) { WorkoutEditor(store: store, entry: nil) }
         .sheet(isPresented: $showingSettings) { NavigationStack { SettingsView(store: store) } }
         .refreshable { await store.refresh() }
     }

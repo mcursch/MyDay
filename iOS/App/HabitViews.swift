@@ -184,6 +184,68 @@ struct SolidButton: ButtonStyle {
     }
 }
 
+/// Six months of each habit, a square a day, like GitHub's contribution grid.
+struct GoalsPanel: View {
+    @ObservedObject var store: MyDayStore
+
+    var body: some View {
+        if let habits = store.habits?.habits, !habits.isEmpty {
+            let grid = HabitGrid()
+            Panel(title: "Goals met", note: "The last six months, a square for each day") {
+                ForEach(habits) { habit in
+                    let met = grid.met(habit)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Label(habit.title, systemImage: habitSymbol(habit.icon)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Spacer()
+                            Text("\(met) day\(met == 1 ? "" : "s")").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        GridPicture(habit: habit, grid: grid)
+                    }
+                    .frame(maxWidth: 460)
+                    .padding(.bottom, 6)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(habit.title), goal met on \(met) days in the last six months")
+                }
+                HStack(spacing: 12) {
+                    ForEach([("Not yet", 0.0), ("Partly", 0.5), ("Goal met", 1.0)], id: \.0) { name, level in
+                        HStack(spacing: 5) {
+                            RoundedRectangle(cornerRadius: 2.5).fill(GridPicture.style(level)).frame(width: 11, height: 11)
+                            Text(name)
+                        }
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+private struct GridPicture: View {
+    let habit: Habit
+    let grid: HabitGrid
+
+    static func style(_ level: Double) -> AnyShapeStyle {
+        level == 0 ? AnyShapeStyle(Color.primary.opacity(0.09)) : level < 1 ? AnyShapeStyle(.tint.opacity(0.4)) : AnyShapeStyle(.tint)
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let step = size.width / CGFloat(HabitGrid.weeks), top = size.height - 7 * step
+            for (column, name) in grid.months where column < HabitGrid.weeks - 1 {
+                context.draw(Text(name).font(.system(size: 10)).foregroundStyle(.secondary), at: CGPoint(x: CGFloat(column) * step, y: 0), anchor: .topLeading)
+            }
+            for (column, days) in grid.columns.enumerated() {
+                for (row, day) in days.enumerated() {
+                    let square = CGRect(x: CGFloat(column) * step, y: top + CGFloat(row) * step, width: step, height: step).insetBy(dx: step * 0.1, dy: step * 0.1)
+                    context.fill(Path(roundedRect: square, cornerRadius: step * 0.2), with: .style(Self.style(habit.level(on: day))))
+                }
+            }
+        }
+        .aspectRatio(CGFloat(HabitGrid.weeks) / 8.2, contentMode: .fit)
+    }
+}
+
 /// A big glass for the first habit measured in glasses.
 struct WaterPanel: View {
     @ObservedObject var store: MyDayStore
