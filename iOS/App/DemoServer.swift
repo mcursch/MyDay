@@ -74,7 +74,11 @@ final class DemoServer: HTTPTransport, @unchecked Sendable {
     }
 
     private var portfolio: [String: Any] {
-        let points = (0...60).map { n in ["t": day(n - 60).timeIntervalSince1970, "v": 24_000 + Double(n) * 38 + 420 * sin(Double(n) / 4)] }
+        let points = (0...60).map { n -> [String: Double] in
+            let step = Double(n)
+            let value: Double = 24_000 + step * 38 + 420 * sin(step / 4)
+            return ["t": day(n - 60).timeIntervalSince1970, "v": value]
+        }
         return ["currency": "USD", "estimated": false, "mixed": false, "points": points]
     }
 
